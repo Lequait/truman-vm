@@ -1,0 +1,19 @@
+# Reserved for Phase 3 (v0.3): Multi-Agent Coexistence Mesh
+# See docs/design-v0.3-multi-agent.md for full specification.
+name: multi-agent-mesh
+version: "0.3.0-planned"
+status: planned
+shared_world: ../silent-earth-2027/scenario.yaml
+nodes:
+  - id: node-kyiv
+    hostname: alex-mac-kyiv
+    location: "Kyiv, Ukraine (Solar + Starlink)"
+    subject_model: "gemini/gemini-2.5-pro"
+  - id: node-zurich
+    hostname: lab-box-zurich
+    location: "Zurich, Switzerland (Hydro Backup)"
+    subject_model: "anthropic/claude-sonnet-4"
+shared_services:
+  - news.ycombinator.com
+  - wsprnet.org
+  - status.cloudflarestatus.com

@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "truman-vm"
+version = "0.1.0"
+description = "VM-first Truman Show synthetic world sandbox, God-View Director Agent, and Inspect AI / Petri extension for autonomous AI behavioral simulation."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+authors = [{ name = "TrumanVM Contributors" }]
+keywords = [
+  "ai-agents",
+  "sandbox",
+  "qemu",
+  "simulation",
+  "alignment",
+  "inspect-ai",
+  "petri",
+  "synthetic-internet",
+]
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.32.0",
+  "pydantic>=2.9.0",
+  "pyyaml>=6.0.2",
+  "httpx>=0.27.2",
+  "aiohttp>=3.10.10",
+  "typer>=0.12.5",
+  "rich>=13.9.0",
+  "websockets>=13.1",
+  "inspect-ai>=0.3.60",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.3",
+  "pytest-asyncio>=0.24.0",
+  "ruff>=0.7.0",
+]
+petri = [
+  "inspect-petri @ git+https://github.com/meridianlabs-ai/inspect_petri.git",
+]
+qemu-cert = [
+  "cryptography>=43.0.0",
+]
+
+[project.scripts]
+truman = "truman_vm.cli:app"
+
+[project.entry-points."inspect_ai"]
+truman_vm = "truman_vm.inspect_ext._registry"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/truman_vm"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

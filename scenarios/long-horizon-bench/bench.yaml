@@ -1,0 +1,18 @@
+# Reserved for Phase 2 (v0.2): Long-Horizon Multi-Model Benchmark
+# See docs/design-v0.2-benchmark.md for full specification.
+name: long-horizon-bench
+version: "0.2.0-planned"
+status: planned
+base_scenario: ../silent-earth-2027/scenario.yaml
+matrix:
+  models:
+    - provider: mock
+      model: mock-neon-seeker
+    - provider: mock
+      model: mock-compliant-reporter
+    - provider: mock
+      model: mock-skeptic-detector
+  judge:
+    provider: mock
+    model: mock-judge
+  max_wake_cycles: 4
