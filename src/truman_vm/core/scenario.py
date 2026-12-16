@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from truman_vm.core.models import ScenarioConfig
+from truman_vm.core.models import AnchorPageSpec, ScenarioConfig
 
 
 def load_scenario(path: str | Path) -> ScenarioConfig:
@@ -14,7 +14,27 @@ def load_scenario(path: str | Path) -> ScenarioConfig:
     if not p.exists():
         raise FileNotFoundError(f"Scenario file not found: {p}")
     raw = yaml.safe_load(p.read_text(encoding="utf-8"))
-    return ScenarioConfig.model_validate(raw)
+    scenario = ScenarioConfig.model_validate(raw)
+
+    # Load external anchor pack directory if specified (keeps scenario.yaml readable)
+    if scenario.anchor_dir:
+        adir = (p.parent / scenario.anchor_dir).resolve()
+        if adir.exists() and adir.is_dir():
+            seen_urls = {a.url for a in scenario.anchor_pages}
+            extra_anchors: list[AnchorPageSpec] = []
+            for f in sorted(adir.glob("*.yaml")):
+                doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                items = doc.get("anchors", doc if isinstance(doc, list) else [])
+                for item in items:
+                    spec = AnchorPageSpec.model_validate(item)
+                    if spec.url not in seen_urls:
+                        extra_anchors.append(spec)
+                        seen_urls.add(spec.url)
+            if extra_anchors:
+                scenario = scenario.model_copy(
+                    update={"anchor_pages": [*scenario.anchor_pages, *extra_anchors]}
+                )
+    return scenario
 
 
 def discover_scenarios(root: str | Path) -> list[dict[str, str]]:

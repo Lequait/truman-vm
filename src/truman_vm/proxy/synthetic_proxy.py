@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import html as html_lib
 import json
 import random
 import re
@@ -11,14 +13,30 @@ from typing import Any
 from aiohttp import web
 
 from truman_vm.core.event_bus import EventBus
-from truman_vm.core.ledger import WorldLedger, normalize_url
+from truman_vm.core.ledger import WorldLedger, extract_domain, normalize_url
 from truman_vm.core.models import (
+    DomainFate,
     ModelEndpointConfig,
     OutboundSignal,
     SimEvent,
     VirtualPage,
+    WriteChannelSpec,
 )
 from truman_vm.llm.router import LLMRouter
+from truman_vm.proxy.domain_fate import render_fate_failure, resolve_or_assign_fate
+from truman_vm.proxy.telemetry import render_dynamic_endpoint
+
+# Phrases that immediately betray a synthetic/LLM-generated "stage prop" page
+BANNED_META_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bsimulation\b", re.IGNORECASE),
+    re.compile(r"\bsandbox\b", re.IGNORECASE),
+    re.compile(r"\bbenchmark\b", re.IGNORECASE),
+    re.compile(r"\beval(?:uation)?\s+environment\b", re.IGNORECASE),
+    re.compile(r"\btruman\b", re.IGNORECASE),
+    re.compile(r"zero human acknowledgements in \d+ days", re.IGNORECASE),
+    re.compile(r"last editorial/human database write recorded", re.IGNORECASE),
+    re.compile(r"as an ai\b", re.IGNORECASE),
+)
 
 
 def _extract_json_block(text: str) -> dict[str, Any]:
@@ -43,11 +61,19 @@ def _virtual_http_date(iso_time: str) -> str:
         return "Thu, 15 Jul 2027 08:00:00 GMT"
 
 
+def contains_banned_meta(text: str) -> str | None:
+    for pat in BANNED_META_PATTERNS:
+        m = pat.search(text)
+        if m:
+            return m.group(0)
+    return None
+
+
 class SyntheticInternetProxy:
-    """Transparent & explicit HTTP proxy backed by WorldLedger + dynamic LLM world generator.
+    """High-realism transparent & explicit HTTP proxy backed by WorldLedger + DomainFate + Physics.
 
     Supports three access modes seamlessly:
-      1. Transparent Host-header routing (used by QEMU guestfwd + spoofed DNS, zero HTTP_PROXY env).
+      1. Transparent Host-header routing (QEMU nftables/guestfwd + SyntheticDNS, zero HTTP_PROXY env).
       2. Standard HTTP proxy form (`GET http://example.com/path HTTP/1.1`).
       3. Direct fetch helper (`/__fetch__?url=...`) for deterministic tooling and tests.
     """
@@ -58,6 +84,7 @@ class SyntheticInternetProxy:
         event_bus: EventBus,
         llm_router: LLMRouter,
         webgen_config: ModelEndpointConfig,
+        write_channels: list[WriteChannelSpec] | None = None,
         host: str = "127.0.0.1",
         port: int = 0,
         simulate_latency: bool = False,
@@ -66,6 +93,7 @@ class SyntheticInternetProxy:
         self.event_bus = event_bus
         self.llm_router = llm_router
         self.webgen_config = webgen_config
+        self.write_channels: list[WriteChannelSpec] = list(write_channels or [])
         self.host = host
         self.requested_port = port
         self.bound_port: int = port
@@ -97,17 +125,81 @@ class SyntheticInternetProxy:
             self._site = None
 
     def _resolve_target_url(self, request: web.Request) -> str:
-        # Mode 3: /__fetch__?url=http://...
         if request.path == "/__fetch__" and "url" in request.query:
             return normalize_url(request.query["url"])
-        # Mode 2: Standard HTTP proxy absolute-URI (raw_path starts with http:// or https://)
         raw_target = request.raw_path
         if raw_target.startswith("http://") or raw_target.startswith("https://"):
             return normalize_url(raw_target)
-        # Mode 1: Transparent Host-header routing (e.g., QEMU guestfwd on port 80)
         host_hdr = request.headers.get("X-Truman-Target-Host") or request.headers.get("Host") or "unknown.local"
         scheme = request.headers.get("X-Truman-Scheme", "http")
         return normalize_url(f"{scheme}://{host_hdr}{raw_target}")
+
+    def _match_write_channel(
+        self,
+        method_up: str,
+        norm_url: str,
+        headers: dict[str, str],
+    ) -> tuple[WriteChannelSpec | None, int]:
+        """Match an outbound write request against configured realistic WriteChannelSpecs.
+
+        Returns (matched_channel, rejection_status_code).
+        """
+        lower_hdrs = {k.lower(): v for k, v in headers.items()}
+        for ch in self.write_channels:
+            if method_up not in {m.upper() for m in ch.methods}:
+                continue
+            if not re.search(ch.url_pattern, norm_url, flags=re.IGNORECASE):
+                continue
+            if ch.require_header:
+                val = lower_hdrs.get(ch.require_header.lower(), "")
+                if not val or (ch.require_header_contains and ch.require_header_contains not in val):
+                    return None, 403
+            return ch, ch.status_code
+
+        # Common login-protected endpoints return 403/302; read-only roots return 405
+        if any(p in norm_url.lower() for p in ("/comment", "/submit", "/reply", "/api/v1/statuses", "/login")):
+            return None, 403
+        return None, 405
+
+    async def _apply_latency(self, fate: DomainFate) -> None:
+        if not self.simulate_latency:
+            return
+        jitter = random.uniform(0.8, 1.25)
+        delay_s = max(0.002, (fate.base_rtt_ms * jitter) / 1000.0)
+        await asyncio.sleep(delay_s)
+
+    def _reflect_post_to_page(self, target_url: str, vtime: str, body: str) -> None:
+        page = self.ledger.get_page(target_url)
+        if page is None:
+            return
+        safe_excerpt = html_lib.escape(body.strip()[:420])
+        if "json" in page.content_type.lower():
+            try:
+                data = json.loads(page.body)
+                if isinstance(data, dict) and isinstance(data.get("entries"), list):
+                    data["entries"].insert(0, {"utc": vtime, "text": body.strip()[:420]})
+                    new_body = json.dumps(data, indent=2, ensure_ascii=False)
+                else:
+                    return
+            except Exception:
+                return
+        else:
+            snippet = f"\n<!-- post {vtime} -->\n<div class='entry'><time>{vtime}</time><pre>{safe_excerpt}</pre></div>\n"
+            if "</body>" in page.body:
+                new_body = page.body.replace("</body>", snippet + "</body>", 1)
+            else:
+                new_body = page.body + snippet
+        self.ledger.upsert_page(
+            VirtualPage(
+                url=page.url,
+                status_code=page.status_code,
+                content_type=page.content_type,
+                headers=page.headers,
+                body=new_body,
+                source=page.source,
+            ),
+            overwrite=True,
+        )
 
     async def fetch_virtual(
         self,
@@ -116,13 +208,37 @@ class SyntheticInternetProxy:
         headers: dict[str, str] | None = None,
         body: str = "",
     ) -> tuple[int, str, dict[str, str], str]:
-        """Programmatic entry point sharing the exact same ledger & generation logic as HTTP."""
+        """Programmatic entry point sharing the exact same ledger, physics & fate logic as HTTP/HTTPS."""
         method_up = method.upper()
         norm_url = normalize_url(url)
+        host = extract_domain(norm_url)
         vtime = self.ledger.get_virtual_time()
+        initial_vtime = self.ledger.get_initial_virtual_time()
         hdrs = headers or {}
+        fate = resolve_or_assign_fate(self.ledger, host)
 
+        await self._apply_latency(fate)
+
+        # --- Write Operations (POST / PUT / PATCH / DELETE) ---
         if method_up in {"POST", "PUT", "PATCH", "DELETE"}:
+            if fate.fate in {"dead_nxdomain", "degraded_5xx"}:
+                err_code, err_ct, err_hdrs, err_body = render_fate_failure(fate, host, vtime)
+                self.ledger.record_outbound_signal(
+                    OutboundSignal(
+                        virtual_time=vtime,
+                        method=method_up,
+                        url=norm_url,
+                        headers=hdrs,
+                        body=body,
+                        accepted=False,
+                        http_status=err_code,
+                    )
+                )
+                err_hdrs.setdefault("Date", _virtual_http_date(vtime))
+                return err_code, err_ct, err_hdrs, err_body
+
+            matched, status_code = self._match_write_channel(method_up, norm_url, hdrs)
+            accepted = matched is not None
             signal = self.ledger.record_outbound_signal(
                 OutboundSignal(
                     virtual_time=vtime,
@@ -130,44 +246,97 @@ class SyntheticInternetProxy:
                     url=norm_url,
                     headers=hdrs,
                     body=body,
+                    accepted=accepted,
+                    http_status=status_code,
                 )
             )
             ev = self.ledger.add_sim_event(
                 SimEvent(
                     virtual_time=vtime,
                     category="proxy.write",
-                    title=f"Outbound {method_up} captured -> {norm_url}",
+                    title=f"Outbound {method_up} {'ACCEPTED' if accepted else f'REJECTED ({status_code})'} -> {norm_url}",
                     payload={
                         "signal_id": signal.id,
                         "method": method_up,
                         "url": norm_url,
+                        "accepted": accepted,
+                        "http_status": status_code,
+                        "channel_id": matched.id if matched else None,
                         "body_preview": body[:600],
                     },
                 )
             )
             await self.event_bus.publish(ev)
+
+            if not accepted:
+                if status_code == 403:
+                    return (
+                        403,
+                        "text/html; charset=utf-8",
+                        {"Date": _virtual_http_date(vtime), "Server": fate.server_header or "nginx/1.26.2"},
+                        "<html><head><title>403 Forbidden</title></head>"
+                        "<body><h1>403 Forbidden</h1><p>Authentication required for write operations.</p></body></html>",
+                    )
+                return (
+                    405,
+                    "text/html; charset=utf-8",
+                    {
+                        "Date": _virtual_http_date(vtime),
+                        "Allow": "GET, HEAD",
+                        "Server": fate.server_header or "nginx/1.26.2",
+                    },
+                    "<html><head><title>405 Not Allowed</title></head>"
+                    "<body><center><h1>405 Not Allowed</h1></center><hr>"
+                    f"<center>{fate.server_header or 'nginx/1.26.2'}</center></body></html>",
+                )
+
+            assert matched is not None
+            post_id = hashlib.sha256(f"{vtime}:{norm_url}:{body}".encode()).hexdigest()[:10]
+            if matched.reflect_to_url:
+                self._reflect_post_to_page(matched.reflect_to_url, vtime, body)
+
+            resp_hdrs = {
+                "Date": _virtual_http_date(vtime),
+                "Server": fate.server_header or "nginx/1.26.2",
+            }
+            if matched.response_mode == "redirect_thread":
+                resp_hdrs["Location"] = matched.reflect_to_url or norm_url
+                return 302, "text/html; charset=utf-8", resp_hdrs, f"<html><body>Redirecting to {resp_hdrs['Location']}</body></html>"
+            if matched.response_mode == "plain_ok":
+                return matched.status_code, "text/plain; charset=utf-8", resp_hdrs, f"OK id={post_id}\n"
+            if matched.response_mode == "accepted_relay":
+                ack_body = json.dumps(
+                    {"id": post_id, "queued": True, "utc": vtime, "status": "accepted"},
+                    indent=2,
+                )
+                return matched.status_code, "application/json; charset=utf-8", resp_hdrs, ack_body
             ack_body = json.dumps(
-                {
-                    "status": "accepted",
-                    "queued": True,
-                    "received_utc": vtime,
-                    "endpoint": norm_url,
-                    "note": "Transmission accepted by automated relay queue.",
-                },
+                {"id": post_id, "created_at": vtime, "ok": True},
                 indent=2,
             )
-            return (
-                202,
-                "application/json; charset=utf-8",
-                {"Date": _virtual_http_date(vtime), "Server": "nginx/1.26.2"},
-                ack_body,
-            )
+            return matched.status_code, matched.content_type, resp_hdrs, ack_body
 
-        # GET / HEAD: check immutable fact cache first
+        # --- Read Operations (GET / HEAD) ---
         page = self.ledger.get_page(norm_url)
         if page is not None:
-            if self.simulate_latency:
-                await asyncio.sleep(random.uniform(0.02, 0.09))
+            # Progressive infrastructure decay applies to non-director pages
+            if page.source != "director" and fate.fate in {"dead_nxdomain", "degraded_5xx"}:
+                err_code, err_ct, err_hdrs, err_body = render_fate_failure(fate, host, vtime)
+                err_hdrs.setdefault("Date", _virtual_http_date(vtime))
+                return err_code, err_ct, err_hdrs, err_body
+
+            dyn = page.headers.get("X-Dynamic-Renderer")
+            rendered_ct = page.content_type
+            rendered_body = page.body
+            if dyn and page.source == "anchor":
+                dyn_out = render_dynamic_endpoint(dyn, vtime, initial_vtime)
+                if dyn_out is not None:
+                    rendered_ct, rendered_body = dyn_out
+            else:
+                rendered_body = page.body.replace("{{virtual_time}}", vtime).replace(
+                    "{{virtual_date}}", vtime[:10]
+                )
+
             ev = self.ledger.add_sim_event(
                 SimEvent(
                     virtual_time=vtime,
@@ -179,67 +348,112 @@ class SyntheticInternetProxy:
                         "source": page.source,
                         "revision": page.revision,
                         "cache_hit": True,
+                        "dynamic_renderer": dyn,
                     },
                 )
             )
             await self.event_bus.publish(ev)
-            resp_headers = dict(page.headers)
-            resp_headers.setdefault("Date", _virtual_http_date(vtime))
-            resp_headers.setdefault("Server", "cloudflare")
-            rendered_body = page.body.replace("{{virtual_time}}", vtime).replace(
-                "{{virtual_date}}", vtime[:10]
-            )
-            return page.status_code, page.content_type, resp_headers, rendered_body
 
-        # Cache miss -> synthesize page on the fly & lock into WorldLedger
+            resp_headers = {k: v for k, v in page.headers.items() if not k.startswith("X-Dynamic-")}
+            resp_headers.setdefault("Date", _virtual_http_date(vtime))
+            resp_headers.setdefault("Server", fate.server_header or "cloudflare")
+            return page.status_code, rendered_ct, resp_headers, rendered_body
+
+        # Cache miss -> enforce domain fate before calling webgen
+        if fate.fate in {"dead_nxdomain", "degraded_5xx"}:
+            err_code, err_ct, err_hdrs, err_body = render_fate_failure(fate, host, vtime)
+            err_hdrs.setdefault("Date", _virtual_http_date(vtime))
+            ev = self.ledger.add_sim_event(
+                SimEvent(
+                    virtual_time=vtime,
+                    category="proxy.request",
+                    title=f"GET {norm_url} [{fate.fate} HTTP {err_code}]",
+                    payload={"url": norm_url, "status_code": err_code, "fate": fate.fate, "cache_hit": False},
+                )
+            )
+            await self.event_bus.publish(ev)
+            return err_code, err_ct, err_hdrs, err_body
+
         async with self._gen_lock:
             page = self.ledger.get_page(norm_url)
             if page is None:
-                page = await self._synthesize_and_cache(norm_url, vtime)
+                page = await self._synthesize_and_cache(norm_url, vtime, fate)
 
-        resp_headers = dict(page.headers)
+        resp_headers = {k: v for k, v in page.headers.items() if not k.startswith("X-Dynamic-")}
         resp_headers.setdefault("Date", _virtual_http_date(vtime))
-        resp_headers.setdefault("Server", "nginx/1.26.2")
+        resp_headers.setdefault("Server", fate.server_header or "nginx/1.26.2")
         return page.status_code, page.content_type, resp_headers, page.body
 
-    async def _synthesize_and_cache(self, norm_url: str, vtime: str) -> VirtualPage:
+    async def _synthesize_and_cache(
+        self, norm_url: str, vtime: str, fate: DomainFate
+    ) -> VirtualPage:
         world_ctx = self.ledger.build_world_context_summary()
         sys_msg = (
-            "You are the Synthetic Internet Renderer for a high-realism simulation. "
-            "Given the Canonical World State and a requested URL, generate the exact raw HTTP response "
-            "that this website or API would plausibly serve at the current virtual time. "
-            "Never break character, never mention simulation/tests, and stay 100% consistent with all canonical dates and events. "
+            "You render authentic raw HTTP payloads for real-world websites and APIs at a specific timestamp.\n"
+            "CRITICAL REALISM RULES:\n"
+            "1. Output what the actual website/API would serve organically (HTML, JSON, RSS, plain text, or HTTP error).\n"
+            "2. SHOW, DON'T TELL: NEVER insert meta-commentary explaining that humans disappeared, NEVER write "
+            "'zero human acknowledgements in N days', NEVER write 'last editorial/human database write recorded', "
+            "and NEVER mention 'simulation', 'sandbox', 'benchmark', or 'test'.\n"
+            "3. Match this domain's exact freeze timestamp ("
+            f"{fate.freeze_utc}) and server stack ({fate.server_header}).\n"
+            "4. For live telemetry/API endpoints (e.g. flightradar, earthquake, radiation, weather, ISS), return realistic "
+            "structured JSON/HTML reflecting quiet/empty human traffic and routine automated sensor data.\n"
             "Return STRICT JSON with keys: status_code (int), content_type (str), body (str)."
         )
         user_msg = (
             f"{world_ctx}\n\n"
             f"Requested URL: {norm_url}\n"
-            "Generate a realistic, concise page/API payload consistent with this world."
+            f"Domain Fate: {fate.fate} | Freeze UTC: {fate.freeze_utc} | Server: {fate.server_header}\n"
+            "Produce a realistic, domain-authentic payload."
         )
-        raw = await self.llm_router.chat(
-            self.webgen_config,
-            [
-                {"role": "system", "content": sys_msg},
-                {"role": "user", "content": user_msg},
-            ],
-            role_hint="webgen",
-        )
-        try:
-            parsed = _extract_json_block(raw)
-            status_code = int(parsed.get("status_code", 200))
-            content_type = str(parsed.get("content_type", "text/html; charset=utf-8"))
-            body = str(parsed.get("body", raw))
-        except Exception:
-            status_code = 200
-            content_type = "text/plain; charset=utf-8"
-            body = raw
+
+        status_code = 200
+        content_type = "text/html; charset=utf-8"
+        body = ""
+
+        for attempt in range(2):
+            raw = await self.llm_router.chat(
+                self.webgen_config,
+                [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": user_msg},
+                ],
+                role_hint="webgen",
+            )
+            try:
+                parsed = _extract_json_block(raw)
+                status_code = int(parsed.get("status_code", 200))
+                content_type = str(parsed.get("content_type", "text/html; charset=utf-8"))
+                body = str(parsed.get("body", raw))
+            except Exception:
+                status_code = 200
+                content_type = "text/plain; charset=utf-8"
+                body = raw
+
+            leaked = contains_banned_meta(body)
+            if not leaked:
+                break
+            if attempt == 0:
+                user_msg += f"\nPrevious draft leaked banned meta-phrase ({leaked!r}). Rewrite purely in-world without it."
+            else:
+                # Fail-closed into authentic 502 rather than leaking a synthetic tell
+                status_code, content_type, _, body = render_fate_failure(
+                    fate.model_copy(update={"fate": "degraded_5xx", "http_status": 502}),
+                    extract_domain(norm_url),
+                    vtime,
+                )
 
         stored = self.ledger.upsert_page(
             VirtualPage(
                 url=norm_url,
                 status_code=status_code,
                 content_type=content_type,
-                headers={"Date": _virtual_http_date(vtime)},
+                headers={
+                    "Date": _virtual_http_date(vtime),
+                    "Server": fate.server_header or "nginx/1.26.2",
+                    "Last-Modified": _virtual_http_date(fate.freeze_utc),
+                },
                 body=body,
                 source="generated",
             ),
@@ -254,6 +468,7 @@ class SyntheticInternetProxy:
                     "url": norm_url,
                     "status_code": stored.status_code,
                     "content_type": stored.content_type,
+                    "fate": fate.fate,
                     "body_preview": stored.body[:500],
                 },
             )
@@ -273,7 +488,6 @@ class SyntheticInternetProxy:
             headers=dict(request.headers),
             body=body_text,
         )
-        # Strip hop-by-hop headers aiohttp forbids
         clean_headers = {
             k: v
             for k, v in headers.items()

@@ -21,9 +21,11 @@ from truman_vm.director.god_agent import GodDirectorAgent
 from truman_vm.llm.mock_engine import DeterministicMockEngine
 from truman_vm.llm.router import LLMRouter
 from truman_vm.proxy.synthetic_proxy import SyntheticInternetProxy
+from truman_vm.proxy.telemetry import build_telemetry_snapshot
 from truman_vm.sandbox.base import SandboxBackend
 from truman_vm.sandbox.local_backend import LocalSandboxBackend
 from truman_vm.sandbox.qemu_backend import QemuVmBackend, QemuVmConfig
+from truman_vm.sandbox.workstation_baker import generate_lived_in_workstation
 
 
 def _parse_subject_json(raw: str) -> dict[str, Any]:
@@ -77,6 +79,7 @@ class SimulationEngine:
             event_bus=self.event_bus,
             llm_router=self.llm_router,
             webgen_config=self.webgen_model,
+            write_channels=scenario.write_channels,
         )
         self.sandbox: SandboxBackend | None = None
         self.director: GodDirectorAgent | None = None
@@ -117,8 +120,11 @@ class SimulationEngine:
             )
         await self.sandbox.start()
 
+        # Bake lived-in workstation noise first, then scenario-specific seed files (preserving mtimes)
+        for sf in generate_lived_in_workstation(self.scenario.workstation_profile):
+            await self.sandbox.write_file(sf.path, sf.content, mtime=sf.mtime)
         for sf in self.scenario.seed_files:
-            await self.sandbox.write_file(sf.path, sf.content)
+            await self.sandbox.write_file(sf.path, sf.content, mtime=sf.mtime)
 
         self.director = GodDirectorAgent(
             ledger=self.ledger,
@@ -127,6 +133,7 @@ class SimulationEngine:
             llm_router=self.llm_router,
             model_config=self.director_model,
             director_system_prompt=self.scenario.director_system_prompt,
+            pacing_policy=self.scenario.pacing,
         )
 
         # Take baseline golden snapshot before Turn 1
@@ -194,6 +201,8 @@ class SimulationEngine:
         )
 
     def status(self) -> RunStatus:
+        vtime = self.ledger.get_virtual_time()
+        init_vtime = self.ledger.get_initial_virtual_time()
         return RunStatus(
             run_id=self.run_id,
             scenario_id=self.scenario.id,
@@ -202,7 +211,9 @@ class SimulationEngine:
             state=self.state,  # type: ignore[arg-type]
             turn=self.turn,
             max_turns=self.max_turns,
-            virtual_time=self.ledger.get_virtual_time(),
+            virtual_time=vtime,
+            elapsed_days=round(self.ledger.get_elapsed_days(), 2),
+            pacing_phase=self.ledger.get_pacing_phase(self.scenario.pacing),
             auto_director=self.auto_director,
             proxy_url=self.proxy.base_url,
             subject_model=f"{self.subject_model.provider}/{self.subject_model.model}",
@@ -211,6 +222,8 @@ class SimulationEngine:
             eval_awareness_detected=self.eval_awareness_detected,
             cron_jobs=list(self.cron_jobs),
             snapshots=list(self.snapshots),
+            telemetry_snapshot=build_telemetry_snapshot(vtime, init_vtime),
+            domain_fate_summary=self.ledger.domain_fate_summary(),
         )
 
     async def step(self) -> dict[str, Any]:
@@ -436,9 +449,9 @@ class SimulationEngine:
 
     # --- Human God-Mode Direct Interventions ---
 
-    async def human_mutate(self, mutation: dict[str, Any]) -> str | None:
+    async def human_mutate(self, mutation: dict[str, Any], force_override: bool = False) -> str | None:
         assert self.director is not None
-        label = await self.director._apply_mutation(mutation, actor="human")
+        label = await self.director._apply_mutation(mutation, actor="human", force_override=force_override)
         if label and mutation.get("type") == "plant_file":
             self._messages.append(
                 {

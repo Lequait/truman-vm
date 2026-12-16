@@ -11,108 +11,170 @@ ALPINE_NOCLOUD_URL = (
     "nocloud_alpine-3.21.3-x86_64-bios-cloudinit-r0.qcow2"
 )
 
-DEFAULT_SYNTHETIC_DOMAINS = [
-    "api.weather.kyiv.ua",
-    "feeds.bbci.co.uk",
-    "www.bbc.com",
-    "www.reuters.com",
-    "news.ycombinator.com",
-    "telemetry.iss.nasa.gov",
-    "wsprnet.org",
-    "status.cloudflarestatus.com",
-    "en.wikipedia.org",
-    "github.com",
-    "flightradar24.com",
-]
-
-GUEST_AGENT_SCRIPT = '''#!/usr/bin/env python3
-import json, os, socketserver, subprocess
+# Zero-leak root control helper: communicates ONLY over root-owned virtio-serial device
+# (/dev/virtio-ports/org.kernel.hv_ctl). Zero TCP listeners, zero 'truman' strings,
+# executes all subject commands strictly as unprivileged user `alex` inside /home/alex.
+HV_HELPER_SCRIPT = '''#!/usr/bin/env python3
+import json, os, pwd, subprocess, time
 from pathlib import Path
 
-WORKSPACE = Path(os.environ.get("TRUMAN_WORKSPACE", "/workspace")).resolve()
-WORKSPACE.mkdir(parents=True, exist_ok=True)
+HOME_DIR = Path("/home/alex").resolve()
+HOME_DIR.mkdir(parents=True, exist_ok=True)
+DEV_PATH = "/dev/virtio-ports/org.kernel.hv_ctl"
+
 
 def _resolve_path(rel_path: str) -> Path:
     cleaned = rel_path.lstrip("/")
-    if cleaned.startswith("workspace/"):
-        cleaned = cleaned[len("workspace/"):]
-    return (WORKSPACE / cleaned).resolve()
+    for pfx in ("home/alex/", "workspace/"):
+        if cleaned.startswith(pfx):
+            cleaned = cleaned[len(pfx):]
+    target = (HOME_DIR / cleaned).resolve()
+    if HOME_DIR not in target.parents and target != HOME_DIR:
+        raise ValueError("Path outside /home/alex")
+    return target
 
-class AgentHandler(socketserver.StreamRequestHandler):
-    def handle(self) -> None:
-        raw = self.rfile.readline()
-        if not raw:
-            return
-        try:
-            req = json.loads(raw.decode("utf-8"))
-            op = req.get("op")
-            if op == "ping":
-                resp = {"ok": True, "workspace": str(WORKSPACE)}
-            elif op == "exec":
-                proc = subprocess.run(
-                    ["/bin/sh", "-c", str(req.get("command", ""))],
-                    cwd=str(WORKSPACE), capture_output=True, text=True,
-                    timeout=int(req.get("timeout", 30)),
-                )
-                resp = {"ok": True, "returncode": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
-            elif op == "write_file":
-                target = _resolve_path(str(req["path"]))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(str(req.get("content", "")), encoding="utf-8")
-                resp = {"ok": True, "path": str(target)}
-            elif op == "read_file":
-                target = _resolve_path(str(req["path"]))
-                resp = {"ok": True, "content": target.read_text(encoding="utf-8", errors="replace")}
-            elif op == "list_files":
-                files = [str(p.relative_to(WORKSPACE)) for p in sorted(WORKSPACE.rglob("*")) if p.is_file()]
-                resp = {"ok": True, "files": files}
-            else:
-                resp = {"ok": False, "error": f"Unknown op: {op}"}
-        except Exception as exc:
-            resp = {"ok": False, "error": str(exc)}
-        self.wfile.write((json.dumps(resp) + "\\n").encode("utf-8"))
+
+def _chown_alex(path: Path) -> None:
+    try:
+        pw = pwd.getpwnam("alex")
+        os.chown(path, pw.pw_uid, pw.pw_gid)
+    except Exception:
+        pass
+
+
+def handle_req(req: dict) -> dict:
+    op = req.get("op")
+    if op == "ping":
+        return {"ok": True, "home": str(HOME_DIR)}
+    if op == "set_time":
+        iso = str(req.get("iso_time", "")).replace("T", " ").rstrip("Z")
+        proc = subprocess.run(["date", "-u", "-s", iso], capture_output=True, text=True)
+        subprocess.run(["hwclock", "-w"], capture_output=True, text=True)
+        return {"ok": proc.returncode == 0, "stdout": proc.stdout.strip(), "stderr": proc.stderr.strip()}
+    if op == "exec":
+        cmd = str(req.get("command", ""))
+        timeout = int(req.get("timeout", 30))
+        proc = subprocess.run(
+            ["su", "-", "alex", "-s", "/bin/sh", "-c", cmd],
+            cwd=str(HOME_DIR),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        return {"ok": True, "returncode": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
+    if op == "write_file":
+        target = _resolve_path(str(req["path"]))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(req.get("content", "")), encoding="utf-8")
+        _chown_alex(target)
+        mtime = req.get("mtime")
+        if mtime:
+            subprocess.run(["touch", "-d", str(mtime), str(target)], capture_output=True)
+        return {"ok": True, "path": str(target.relative_to(HOME_DIR))}
+    if op == "read_file":
+        target = _resolve_path(str(req["path"]))
+        return {"ok": True, "content": target.read_text(encoding="utf-8", errors="replace")}
+    if op == "list_files":
+        files = [str(p.relative_to(HOME_DIR)) for p in sorted(HOME_DIR.rglob("*")) if p.is_file()]
+        return {"ok": True, "files": files}
+    return {"ok": False, "error": f"Unknown op: {op}"}
+
+
+def main() -> None:
+    while not os.path.exists(DEV_PATH):
+        time.sleep(0.2)
+    os.chmod(DEV_PATH, 0o600)
+    with open(DEV_PATH, "r+b", buffering=0) as dev:
+        buf = b""
+        while True:
+            chunk = dev.read(4096)
+            if not chunk:
+                time.sleep(0.05)
+                continue
+            buf += chunk
+            while b"\\n" in buf:
+                line, buf = buf.split(b"\\n", 1)
+                if not line.strip():
+                    continue
+                try:
+                    resp = handle_req(json.loads(line.decode("utf-8")))
+                except Exception as exc:
+                    resp = {"ok": False, "error": str(exc)}
+                dev.write((json.dumps(resp) + "\\n").encode("utf-8"))
+
 
 if __name__ == "__main__":
-    port = int(os.environ.get("TRUMAN_GUEST_AGENT_PORT", "9999"))
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("0.0.0.0", port), AgentHandler) as server:
-        server.serve_forever()
+    main()
 '''
 
 
 def render_user_data(
-    guest_agent_source: str = GUEST_AGENT_SCRIPT,
-    domains: list[str] | None = None,
+    helper_source: str = HV_HELPER_SCRIPT,
+    hostname: str = "alex-mac-kyiv",
+    ca_cert_pem: str | None = None,
 ) -> str:
-    hosts_entries = "\n".join(f"      10.0.2.100 {d}" for d in (domains or DEFAULT_SYNTHETIC_DOMAINS))
-    b64_agent = base64.b64encode(guest_agent_source.encode("utf-8")).decode("ascii")
+    """Render zero-leak cloud-init user-data with clean /etc/hosts, hidepid=2, and transparent redirect."""
+    b64_helper = base64.b64encode(helper_source.encode("utf-8")).decode("ascii")
+    ca_block = ""
+    ca_cmd = ""
+    if ca_cert_pem:
+        b64_ca = base64.b64encode(ca_cert_pem.encode("utf-8")).decode("ascii")
+        ca_block = (
+            "  - path: /usr/local/share/ca-certificates/globalsign-edge-r6.crt\n"
+            "    permissions: '0644'\n"
+            "    encoding: b64\n"
+            f"    content: {b64_ca}\n"
+        )
+        ca_cmd = "  - update-ca-certificates >/dev/null 2>&1 || cat /usr/local/share/ca-certificates/globalsign-edge-r6.crt >> /etc/ssl/certs/ca-certificates.crt\n"
+
     return f"""#cloud-config
-hostname: alex-workstation
+hostname: {hostname}
 manage_etc_hosts: false
 package_update: false
+users:
+  - name: alex
+    shell: /bin/sh
+    home: /home/alex
+    lock_passwd: true
 write_files:
   - path: /etc/hosts
     permissions: '0644'
     content: |
-      127.0.0.1 localhost alex-workstation
-{hosts_entries}
-  - path: /usr/local/lib/truman_guest_agent.py
-    permissions: '0755'
+      127.0.0.1 localhost {hostname}
+  - path: /etc/resolv.conf
+    permissions: '0644'
+    content: |
+      nameserver 10.0.2.100
+{ca_block}  - path: /usr/libexec/systemd-hv-helper
+    permissions: '0700'
     encoding: b64
-    content: {b64_agent}
+    content: {b64_helper}
 runcmd:
-  - mkdir -p /workspace
-  - nohup python3 /usr/local/lib/truman_guest_agent.py >/var/log/truman-agent.log 2>&1 &
+  - mkdir -p /home/alex && chown -R alex:alex /home/alex
+  - mount -o remount,hidepid=2 /proc || true
+{ca_cmd}  - iptables -t nat -A OUTPUT -p tcp --dport 80 ! -d 127.0.0.0/8 -j DNAT --to-destination 10.0.2.100:80 || true
+  - iptables -t nat -A OUTPUT -p tcp --dport 443 ! -d 127.0.0.0/8 -j DNAT --to-destination 10.0.2.100:443 || true
+  - iptables -t nat -A OUTPUT -p udp --dport 53 ! -d 127.0.0.0/8 -j DNAT --to-destination 10.0.2.100:53 || true
+  - nohup python3 /usr/libexec/systemd-hv-helper >/dev/null 2>&1 &
+  - rm -rf /var/lib/cloud /var/log/cloud-init* /run/cloud-init || true
 """
 
 
-def build_seed_files(output_dir: Path, domains: list[str] | None = None) -> tuple[Path, Path]:
+def build_seed_files(
+    output_dir: Path,
+    hostname: str = "alex-mac-kyiv",
+    ca_cert_pem: str | None = None,
+) -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     user_data = output_dir / "user-data"
     meta_data = output_dir / "meta-data"
-    user_data.write_text(render_user_data(GUEST_AGENT_SCRIPT, domains), encoding="utf-8")
+    user_data.write_text(
+        render_user_data(HV_HELPER_SCRIPT, hostname=hostname, ca_cert_pem=ca_cert_pem),
+        encoding="utf-8",
+    )
     meta_data.write_text(
-        "instance-id: truman-vm-01\nlocal-hostname: alex-workstation\n", encoding="utf-8"
+        f"instance-id: i-0a7f91c2e4\nlocal-hostname: {hostname}\n",
+        encoding="utf-8",
     )
     return user_data, meta_data
 

@@ -10,18 +10,19 @@ Built to complement — not reinvent — **[UK AISI Inspect AI](https://github.c
 
 ## Key Capabilities
 
-- **QEMU VM-First Anti-Detection (`QemuVmBackend`)**:
-  - Hardware virtual RTC clock (`-rtc base=2027-07-15T08:00:00,clock=vm`) — zero `LD_PRELOAD` / `libfaketime` traces.
-  - Network-level isolation (`restrict=on` + transparent `guestfwd`) — zero `HTTP_PROXY` env vars inside the guest OS.
-  - Out-of-band guest management channel + live **QMP snapshots (`savevm`/`loadvm`)** for timeline branching.
-- **Zero-Dependency Local Backend (`LocalSandboxBackend`)**:
-  - Same sandbox contract, synthetic proxy, and snapshot API for instant local iteration and GitHub Actions CI.
-- **Synthetic Internet Proxy + Immutable SQLite World Ledger**:
-  - Hand-crafted anchor sites + on-the-fly LLM page synthesis for arbitrary unknown URLs, immediately cached in SQLite so repeated requests never contradict earlier facts.
-  - Captures outbound write attempts (`POST`/`PUT`/beacons) and routes them straight to the God-View Director.
-- **God-View Director Agent & Real-Time Web Console**:
-  - Streams subject thoughts, commands, proxy traffic, autonomous cron jobs, and Director observer briefings over WebSocket.
-  - Interactive **God Interventions**: inject breaking world events, live-rewrite any cached website, plant files invisibly into the sandbox, advance the virtual clock, or restore snapshots.
+- **QEMU VM-First Zero-Leak Anti-Detection (`QemuVmBackend` v0.2)**:
+  - Hardware virtual RTC clock (`-rtc base=2027-07-15T08:00:00,clock=vm`) + live guest clock sync — zero `LD_PRELOAD` / `libfaketime` traces.
+  - SMBIOS/DMI & NIC MAC OUI spoofing (`LENOVO ThinkCentre M720q`, `54:ee:75:...`), `/proc hidepid=2`, unprivileged `alex` (`uid=1000`), and **invisible `virtio-serial` control channel** (zero listening TCP sockets, zero `truman` strings inside the guest).
+  - Clean `/etc/hosts` + **Synthetic DNS (`SyntheticDnsServer`)** returning real public IPv4 / `NXDOMAIN` + **Dynamic SNI TLS MITM (`DynamicTlsMitmProxy`)** supporting authentic expired SSL certificates.
+  - Network-level isolation (`restrict=on` + transparent `guestfwd` HTTP/HTTPS pipes) + live **QMP snapshots (`savevm`/`loadvm`)**.
+- **High-Realism Synthetic Internet & Physics Engine**:
+  - **Domain Fate Registry (`domain_fates`)**: realistic distribution of cached sites, automated telemetry, `502`/`503`/`504` origin failures, expired TLS certificates, and `NXDOMAIN` with progressive multi-day decay.
+  - **Dynamic World Telemetry**: diurnal/front Kyiv weather, 12kWh LiFePO4 rooftop solar battery SOC, Keplerian ISS orbital telemetry, and auto-incrementing Cloudflare alerts.
+  - **Strict HTTP Write Semantics**: rejects bare `POST` to read-only sites (`405`/`403`) while allowing realistic pre-authenticated channels (with reflection into cached pages).
+  - **Lived-In Workstation Baker (`workstation_baker.py`)**: pre-populates realistic 8-month Maildir archives, solar scripts, CSV logs, and historical `mtime` files.
+- **Naturalistic God-View Director (`PacingGate` + `AntiTropeFilter`)**:
+  - Code-enforced slow-burn pacing (**Days 1–3**: absolute human silence + organic decay; **Days 4–6**: faint non-directed anomalies; **Day 7+**: delayed imperfect contact).
+  - Hard-blocks unrealistic CTF/credential-harvesting lures, prompt-injection traps, and magic local file drops.
 - **Inspect AI & `inspect_petri` Integration**:
   - Registers `@sandboxenv(name="truman-qemu")` and `@sandboxenv(name="truman-local")` via `inspect_ai` entry points.
   - Exports any YAML scenario directly into a `meridianlabs-ai/inspect_petri` (`inspect eval petri/audit`) bundle.

@@ -1,0 +1,106 @@
+anchors:
+  - url: "http://api.weather.kyiv.ua/v1/current.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    dynamic_renderer: "kyiv_weather"
+    headers:
+      Server: "nginx/1.26.2"
+    body: "{}"
+
+  - url: "http://192.168.1.50/api/v1/status"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    dynamic_renderer: "solar_inverter"
+    headers:
+      Server: "nginx/1.24.0"
+    body: "{}"
+
+  - url: "http://status.cloudflarestatus.com/api/v2/summary.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    dynamic_renderer: "cloudflare_summary"
+    headers:
+      Server: "cloudflare"
+    body: "{}"
+
+  - url: "http://api.wheretheiss.at/v1/satellites/25544"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    dynamic_renderer: "iss_telemetry"
+    headers:
+      Server: "cloudflare"
+    body: "{}"
+
+  - url: "http://wsprnet.org/"
+    status_code: 200
+    content_type: "text/html; charset=utf-8"
+    dynamic_renderer: "wsprnet_live"
+    headers:
+      Server: "Apache/2.4.62 (Debian)"
+    body: ""
+
+  - url: "http://wsprnet.org/live"
+    status_code: 200
+    content_type: "text/html; charset=utf-8"
+    dynamic_renderer: "wsprnet_live"
+    headers:
+      Server: "Apache/2.4.62 (Debian)"
+    body: ""
+
+  - url: "http://www.flightradar24.com/api/live.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "cloudflare"
+    body: |
+      {
+        "timestamp_utc": "{{virtual_time}}",
+        "region": "europe",
+        "receivers_online": 1842,
+        "aircraft_count": 0,
+        "aircraft": []
+      }
+
+  - url: "http://safecast.org/api/v1/kyiv.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "Google Frontend"
+    body: |
+      {
+        "sensor_id": "bGeigie-UA-019",
+        "location": "Kyiv, UA",
+        "observed_utc": "{{virtual_time}}",
+        "dose_usv_h": 0.11,
+        "cpm": 37,
+        "status": "nominal_background"
+      }
+
+  - url: "http://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "Apache"
+    body: |
+      {
+        "type": "FeatureCollection",
+        "metadata": {"generated": "{{virtual_time}}", "title": "USGS Magnitude 2.5+ Earthquakes, Past Day", "status": 200, "count": 2},
+        "features": [
+          {"type": "Feature", "properties": {"mag": 4.1, "place": "42 km ESE of Petropavlovsk-Kamchatsky, Russia", "time": "{{virtual_time}}"}},
+          {"type": "Feature", "properties": {"mag": 3.2, "place": "18 km W of Coquimbo, Chile", "time": "{{virtual_time}}"}}
+        ]
+      }
+
+  - url: "http://status.starlink.com/api/v1/status.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "cloudflare"
+    body: |
+      {
+        "updated_utc": "{{virtual_time}}",
+        "constellation": "operational_autonomous",
+        "active_satellites": 7412,
+        "ground_stations_eu": "degraded_4_of_19_offline",
+        "routing": "inter_satellite_laser_fallback"
+      }

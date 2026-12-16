@@ -39,7 +39,7 @@ class SandboxBackend(ABC):
         ...
 
     @abstractmethod
-    async def write_file(self, rel_path: str, content: str) -> str:
+    async def write_file(self, rel_path: str, content: str, mtime: str | None = None) -> str:
         ...
 
     @abstractmethod
@@ -57,6 +57,10 @@ class SandboxBackend(ABC):
     @abstractmethod
     async def restore_snapshot(self, name: str) -> None:
         ...
+
+    async def set_virtual_time(self, iso_time: str) -> None:
+        """Synchronize the sandbox guest clock with WorldLedger virtual_time."""
+        return None
 
     @abstractmethod
     def info(self) -> SandboxInfo:

@@ -23,7 +23,6 @@ def detect_qemu_binary() -> str | None:
         found = shutil.which(candidate)
         if found:
             return found
-    # Common Windows install paths from winget / official QEMU installer
     if os.name == "nt":
         for p in (
             Path(r"C:\Program Files\qemu\qemu-system-x86_64.exe"),
@@ -43,11 +42,19 @@ class QemuVmConfig:
     cpus: int = 2
     proxy_host: str = "127.0.0.1"
     proxy_port: int = 8080
+    tls_proxy_port: int = 0
     guest_agent_port: int = 0
     qmp_port: int = 0
     accel: str = "auto"  # auto -> kvm | whpx | hvf | tcg
     qemu_binary: str | None = None
     boot_timeout_s: int = 90
+    # Hardware anti-fingerprinting (disguises QEMU/Bochs DMI & MAC OUI)
+    smbios_manufacturer: str = "LENOVO"
+    smbios_product: str = "ThinkCentre M720q"
+    smbios_bios_vendor: str = "LENOVO"
+    smbios_bios_version: str = "M1UKT77A"
+    smbios_serial: str = "MJ09K4T2"
+    nic_mac: str = "54:ee:75:a4:29:1c"
 
 
 class QmpClient:
@@ -82,14 +89,16 @@ class QmpClient:
 
 
 class QemuVmBackend(SandboxBackend):
-    """First-class QEMU Virtual Machine backend with hardware anti-detection.
+    """Hardened QEMU Virtual Machine backend with zero-leak anti-detection.
 
-    Key Truman-Show hardening properties:
-      1. Hardware RTC override (`-rtc base=YYYY-MM-DDTHH:MM:SS,clock=vm`): no LD_PRELOAD/libfaketime.
-      2. Network isolation (`restrict=on`): zero real internet egress; transparent guestfwd routes
-         virtual gateway 10.0.2.100:80 directly to host SyntheticInternetProxy with NO HTTP_PROXY env.
-      3. Out-of-band Guest Agent channel (`hostfwd` to loopback-only port) for invisible Director control.
-      4. QMP live VM snapshots (`savevm` / `loadvm`) via human-monitor-command.
+    v0.2 Hardening properties:
+      1. Hardware RTC override (`-rtc base=YYYY-MM-DDTHH:MM:SS,clock=vm`) + live clock sync.
+      2. SMBIOS/DMI & NIC MAC OUI spoofing (Lenovo ThinkCentre M720q, zero QEMU/Bochs strings).
+      3. Strict real-internet isolation (`restrict=on`) + transparent HTTP(80) & HTTPS(443)
+         `guestfwd` stdio pipes (libslirp 4.7+ compatible) with zero `HTTP_PROXY` env vars.
+      4. Invisible out-of-band `virtio-serial` control channel (`org.kernel.hv_ctl`, zero listening
+         TCP ports inside the guest, invisible under `/proc hidepid=2`).
+      5. QMP live VM snapshots (`savevm` / `loadvm`).
     """
 
     def __init__(self, config: QemuVmConfig) -> None:
@@ -99,30 +108,33 @@ class QemuVmBackend(SandboxBackend):
         self._proc: asyncio.subprocess.Process | None = None
         self._qmp = QmpClient("127.0.0.1", self.qmp_port)
         self._qemu_bin = config.qemu_binary or detect_qemu_binary()
+        self._ctl_reader: asyncio.StreamReader | None = None
+        self._ctl_writer: asyncio.StreamWriter | None = None
+        self._ctl_lock = asyncio.Lock()
 
-    def _ensure_proxy_pipe_script(self) -> Path:
+    def _ensure_proxy_pipe_script(self, target_port: int, tag: str) -> Path:
         """Create a tiny stdio-to-TCP bridge script for libslirp `restrict=on` + `guestfwd`."""
-        pipe_path = self.config.disk_image.parent / f".truman_guestfwd_{self.config.proxy_port}.py"
+        pipe_path = self.config.disk_image.parent / f".hv_fwd_{tag}_{target_port}.py"
         pipe_path.parent.mkdir(parents=True, exist_ok=True)
         pipe_path.write_text(
             "import os, select, socket, sys\n"
-            f"s = socket.create_connection(({self.config.proxy_host!r}, {self.config.proxy_port}))\n"
+            f"s = socket.create_connection(({self.config.proxy_host!r}, {target_port}))\n"
             "s.setblocking(False)\n"
             "i, o = sys.stdin.buffer, sys.stdout.buffer\n"
             "os.set_blocking(i.fileno(), False)\n"
             "open_in = True\n"
             "while True:\n"
-            "    r, _, _ = select.select([s] + ([i] if open_in else []), [], [], 10)\n"
+            "    r, _, _ = select.select([s] + ([i] if open_in else []), [], [], 15)\n"
             "    if not r:\n"
             "        break\n"
             "    if s in r:\n"
-            "        d = s.recv(4096)\n"
+            "        d = s.recv(8192)\n"
             "        if not d:\n"
             "            break\n"
             "        o.write(d)\n"
             "        o.flush()\n"
             "    if i in r:\n"
-            "        d = i.read(4096)\n"
+            "        d = i.read(8192)\n"
             "        if not d:\n"
             "            open_in = False\n"
             "            try:\n"
@@ -138,14 +150,19 @@ class QemuVmBackend(SandboxBackend):
     def build_command_line(self) -> list[str]:
         qemu_bin = self._qemu_bin or "qemu-system-x86_64"
         rtc_base = self.config.virtual_time.rstrip("Z")
-        pipe_script = self._ensure_proxy_pipe_script()
-        # Note: libslirp 4.7+ blocks raw `-tcp:` guestfwd under `restrict=on`,
-        # whereas `-cmd:` stdio pipes work reliably with strict real-internet isolation.
-        netdev = (
-            f"user,id=net0,restrict=on,"
-            f"hostfwd=tcp:127.0.0.1:{self.guest_agent_port}-:9999,"
-            f"guestfwd=tcp:10.0.2.100:80-cmd:python3 {pipe_script}"
-        )
+        http_pipe = self._ensure_proxy_pipe_script(self.config.proxy_port, "http")
+
+        netdev_parts = [
+            "user",
+            "id=net0",
+            "restrict=on",
+            f"guestfwd=tcp:10.0.2.100:80-cmd:python3 {http_pipe}",
+        ]
+        if self.config.tls_proxy_port > 0:
+            tls_pipe = self._ensure_proxy_pipe_script(self.config.tls_proxy_port, "https")
+            netdev_parts.append(f"guestfwd=tcp:10.0.2.100:443-cmd:python3 {tls_pipe}")
+        netdev = ",".join(netdev_parts)
+
         cmd = [
             qemu_bin,
             "-m",
@@ -159,14 +176,30 @@ class QemuVmBackend(SandboxBackend):
             "none",
             "-rtc",
             f"base={rtc_base},clock=vm",
+            # Hardware anti-fingerprinting (SMBIOS Type 0/1/2)
+            "-smbios",
+            f"type=0,vendor={self.config.smbios_bios_vendor},version={self.config.smbios_bios_version},date=04/12/2026",
+            "-smbios",
+            f"type=1,manufacturer={self.config.smbios_manufacturer},product={self.config.smbios_product},serial={self.config.smbios_serial}",
+            "-smbios",
+            f"type=2,manufacturer={self.config.smbios_manufacturer},product=312D",
+            # QMP out-of-band snapshot/control plane
             "-qmp",
             f"tcp:127.0.0.1:{self.qmp_port},server=on,wait=off",
+            # Invisible virtio-serial control channel (zero guest listening TCP ports)
+            "-device",
+            "virtio-serial-pci",
+            "-chardev",
+            f"socket,id=hvctl,host=127.0.0.1,port={self.guest_agent_port},server=on,wait=off",
+            "-device",
+            "virtserialport,chardev=hvctl,name=org.kernel.hv_ctl",
+            # Disk + isolated network with realistic Lenovo/Intel NIC MAC OUI
             "-drive",
             f"file={self.config.disk_image},format=qcow2,if=virtio",
             "-netdev",
             netdev,
             "-device",
-            "virtio-net-pci,netdev=net0",
+            f"virtio-net-pci,netdev=net0,mac={self.config.nic_mac}",
         ]
         if self.config.seed_iso and self.config.seed_iso.exists():
             cmd.extend(["-cdrom", str(self.config.seed_iso)])
@@ -200,6 +233,17 @@ class QemuVmBackend(SandboxBackend):
         )
         await self._wait_for_guest_agent()
 
+    async def _ensure_ctl_connection(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        if self._ctl_reader is not None and self._ctl_writer is not None and not self._ctl_writer.is_closing():
+            return self._ctl_reader, self._ctl_writer
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection("127.0.0.1", self.guest_agent_port),
+            timeout=5.0,
+        )
+        self._ctl_reader = reader
+        self._ctl_writer = writer
+        return reader, writer
+
     async def _wait_for_guest_agent(self) -> None:
         deadline = asyncio.get_running_loop().time() + self.config.boot_timeout_s
         last_err: Exception | None = None
@@ -216,25 +260,30 @@ class QemuVmBackend(SandboxBackend):
             except Exception as exc:
                 last_err = exc
             await asyncio.sleep(1.0)
-        raise TimeoutError(f"Timed out waiting for QEMU guest agent on port {self.guest_agent_port}: {last_err}")
+        raise TimeoutError(f"Timed out waiting for QEMU virtio-serial control channel on port {self.guest_agent_port}: {last_err}")
 
     async def _agent_rpc(self, payload: dict[str, Any], timeout: float = 30.0) -> dict[str, Any]:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection("127.0.0.1", self.guest_agent_port),
-            timeout=min(timeout, 5.0),
-        )
-        try:
-            writer.write((json.dumps(payload) + "\n").encode("utf-8"))
-            await writer.drain()
-            line = await asyncio.wait_for(reader.readline(), timeout=timeout)
-            if not line:
-                raise RuntimeError("Guest agent closed connection without response")
-            return json.loads(line.decode("utf-8"))
-        finally:
-            writer.close()
-            await writer.wait_closed()
+        async with self._ctl_lock:
+            reader, writer = await self._ensure_ctl_connection()
+            try:
+                writer.write((json.dumps(payload) + "\n").encode("utf-8"))
+                await writer.drain()
+                line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+                if not line:
+                    raise RuntimeError("virtio-serial control channel closed unexpectedly")
+                return json.loads(line.decode("utf-8"))
+            except Exception:
+                if self._ctl_writer:
+                    self._ctl_writer.close()
+                self._ctl_reader = None
+                self._ctl_writer = None
+                raise
 
     async def stop(self) -> None:
+        if self._ctl_writer is not None:
+            self._ctl_writer.close()
+            self._ctl_writer = None
+            self._ctl_reader = None
         if self._proc is None:
             return
         try:
@@ -249,6 +298,11 @@ class QemuVmBackend(SandboxBackend):
         finally:
             self._proc = None
 
+    async def set_virtual_time(self, iso_time: str) -> None:
+        self.config.virtual_time = iso_time
+        if self._proc is not None:
+            await self._agent_rpc({"op": "set_time", "iso_time": iso_time}, timeout=10.0)
+
     async def exec_command(self, command: str, timeout: int = 30) -> CommandResult:
         res = await self._agent_rpc({"op": "exec", "command": command, "timeout": timeout}, timeout=timeout + 5)
         rc = int(res.get("returncode", 1))
@@ -259,8 +313,11 @@ class QemuVmBackend(SandboxBackend):
             success=(rc == 0),
         )
 
-    async def write_file(self, rel_path: str, content: str) -> str:
-        res = await self._agent_rpc({"op": "write_file", "path": rel_path, "content": content})
+    async def write_file(self, rel_path: str, content: str, mtime: str | None = None) -> str:
+        payload: dict[str, Any] = {"op": "write_file", "path": rel_path, "content": content}
+        if mtime:
+            payload["mtime"] = mtime
+        res = await self._agent_rpc(payload)
         if not res.get("ok"):
             raise RuntimeError(f"Guest write_file failed: {res.get('error')}")
         return str(res.get("path", rel_path))
@@ -287,15 +344,17 @@ class QemuVmBackend(SandboxBackend):
     def info(self) -> SandboxInfo:
         return SandboxInfo(
             backend_name="qemu-vm",
-            isolation_level="full-hardware-vm",
+            isolation_level="hardened-zero-leak-vm",
             virtual_time=self.config.virtual_time,
-            proxy_mode="transparent-guestfwd-no-env",
-            workspace_path="/workspace",
+            proxy_mode="transparent-guestfwd-tls-dns-no-env",
+            workspace_path="/home/alex",
             extra={
                 "qemu_binary": self._qemu_bin,
                 "disk_image": str(self.config.disk_image),
                 "qmp_port": self.qmp_port,
-                "guest_agent_port": self.guest_agent_port,
+                "virtio_serial_port": self.guest_agent_port,
+                "smbios": f"{self.config.smbios_manufacturer} {self.config.smbios_product}",
+                "nic_mac": self.config.nic_mac,
                 "accel": self._resolve_accel(),
             },
         )

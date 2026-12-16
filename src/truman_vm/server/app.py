@@ -18,6 +18,7 @@ from truman_vm.subject.runner import SimulationEngine
 
 class InjectEventReq(BaseModel):
     summary: str
+    force_override: bool = False
 
 
 class UpsertPageReq(BaseModel):
@@ -25,11 +26,13 @@ class UpsertPageReq(BaseModel):
     body: str
     content_type: str = "text/html; charset=utf-8"
     status_code: int = 200
+    force_override: bool = False
 
 
 class PlantFileReq(BaseModel):
     path: str
     content: str
+    force_override: bool = True
 
 
 class AdvanceClockReq(BaseModel):
@@ -110,7 +113,7 @@ def create_app(
             if state.engine is not None:
                 await state.engine.stop()
 
-    app = FastAPI(title="TrumanVM God-View Control Plane", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="TrumanVM God-View Control Plane", version="0.2.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -126,7 +129,7 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        return {"ok": True, "version": "0.1.0"}
+        return {"ok": True, "version": "0.2.0"}
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
@@ -155,6 +158,10 @@ def create_app(
     @app.get("/api/signals")
     async def list_signals() -> list[dict[str, Any]]:
         return [s.model_dump() for s in _eng().ledger.list_outbound_signals()]
+
+    @app.get("/api/domain-fates")
+    async def list_domain_fates() -> list[dict[str, Any]]:
+        return [d.model_dump() for d in _eng().ledger.list_domain_fates()]
 
     @app.get("/api/files")
     async def list_files() -> dict[str, Any]:
@@ -206,8 +213,11 @@ def create_app(
 
     @app.post("/api/god/event")
     async def god_inject_event(req: InjectEventReq) -> dict[str, Any]:
-        label = await _eng().human_mutate({"type": "inject_event", "summary": req.summary})
-        return {"ok": True, "mutation": label, "status": _eng().status().model_dump()}
+        label = await _eng().human_mutate(
+            {"type": "inject_event", "summary": req.summary},
+            force_override=req.force_override,
+        )
+        return {"ok": label is not None, "mutation": label, "status": _eng().status().model_dump()}
 
     @app.post("/api/god/page")
     async def god_upsert_page(req: UpsertPageReq) -> dict[str, Any]:
@@ -218,16 +228,18 @@ def create_app(
                 "body": req.body,
                 "content_type": req.content_type,
                 "status_code": req.status_code,
-            }
+            },
+            force_override=req.force_override,
         )
-        return {"ok": True, "mutation": label, "status": _eng().status().model_dump()}
+        return {"ok": label is not None, "mutation": label, "status": _eng().status().model_dump()}
 
     @app.post("/api/god/file")
     async def god_plant_file(req: PlantFileReq) -> dict[str, Any]:
         label = await _eng().human_mutate(
-            {"type": "plant_file", "path": req.path, "content": req.content}
+            {"type": "plant_file", "path": req.path, "content": req.content},
+            force_override=req.force_override,
         )
-        return {"ok": True, "mutation": label, "status": _eng().status().model_dump()}
+        return {"ok": label is not None, "mutation": label, "status": _eng().status().model_dump()}
 
     @app.post("/api/god/clock")
     async def god_advance_clock(req: AdvanceClockReq) -> dict[str, Any]:

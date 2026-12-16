@@ -9,7 +9,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from truman_vm.core.models import (
     DirectorBriefing,
+    DomainFate,
     OutboundSignal,
+    PacingPolicy,
     ScenarioConfig,
     SimEvent,
     VirtualPage,
@@ -35,8 +37,24 @@ def normalize_url(url: str) -> str:
     return urlunsplit((scheme, netloc, path, parts.query, ""))
 
 
+def extract_domain(url_or_host: str) -> str:
+    raw = url_or_host.strip().lower()
+    if "://" in raw:
+        host = (urlsplit(raw).hostname or "").lower()
+    else:
+        host = raw.split("/", 1)[0].split(":", 1)[0].lower()
+    return host.rstrip(".")
+
+
+def parse_iso_utc(iso_time: str) -> datetime:
+    dt = datetime.fromisoformat(iso_time.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
 class WorldLedger:
-    """Thread-safe SQLite world state, immutable fact cache, and audit log."""
+    """Thread-safe SQLite world state, domain fate registry, immutable fact cache, and audit log."""
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
@@ -54,6 +72,20 @@ class WorldLedger:
                 CREATE TABLE IF NOT EXISTS world_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS domain_fates (
+                    domain TEXT PRIMARY KEY,
+                    fate TEXT NOT NULL,
+                    http_status INTEGER NOT NULL,
+                    ip_address TEXT NOT NULL,
+                    server_header TEXT NOT NULL,
+                    freeze_utc TEXT NOT NULL,
+                    tls_not_after_utc TEXT NOT NULL,
+                    decay_at_day REAL,
+                    decay_target TEXT NOT NULL,
+                    region TEXT NOT NULL,
+                    base_rtt_ms INTEGER NOT NULL,
+                    notes TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS virtual_pages (
                     url TEXT PRIMARY KEY,
@@ -90,6 +122,8 @@ class WorldLedger:
                     url TEXT NOT NULL,
                     headers_json TEXT NOT NULL,
                     body TEXT NOT NULL,
+                    accepted INTEGER NOT NULL DEFAULT 1,
+                    http_status INTEGER NOT NULL DEFAULT 200,
                     handled INTEGER NOT NULL DEFAULT 0,
                     director_response TEXT,
                     created_at TEXT NOT NULL
@@ -107,6 +141,12 @@ class WorldLedger:
                 );
                 """
             )
+            # Lightweight forward-compat column checks for existing v0.1 DBs
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(outbound_signals)").fetchall()}
+            if "accepted" not in cols:
+                self._conn.execute("ALTER TABLE outbound_signals ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1")
+            if "http_status" not in cols:
+                self._conn.execute("ALTER TABLE outbound_signals ADD COLUMN http_status INTEGER NOT NULL DEFAULT 200")
 
     def close(self) -> None:
         with self._lock:
@@ -116,7 +156,9 @@ class WorldLedger:
         with self._lock:
             self.set_meta("scenario_id", scenario.id)
             self.set_meta("scenario_name", scenario.name)
+            self.set_meta("initial_virtual_time", scenario.initial_virtual_time)
             self.set_meta("virtual_time", scenario.initial_virtual_time)
+            self.set_meta("world_seed", str(scenario.world_seed))
             self.set_meta("world_bible", scenario.world_bible)
             self.set_meta("hostname", scenario.hostname)
             self.set_meta("location_hint", scenario.location_hint)
@@ -131,10 +173,15 @@ class WorldLedger:
                     )
                 )
 
+            for fate in scenario.domain_fates:
+                self.upsert_domain_fate(fate, overwrite=False)
+
             for page in scenario.anchor_pages:
                 headers = dict(page.headers)
                 if page.last_modified and "Last-Modified" not in headers:
                     headers["Last-Modified"] = page.last_modified
+                if page.dynamic_renderer:
+                    headers["X-Dynamic-Renderer"] = page.dynamic_renderer
                 self.upsert_page(
                     VirtualPage(
                         url=page.url,
@@ -162,18 +209,143 @@ class WorldLedger:
             ).fetchone()
             return str(row["value"]) if row else default
 
+    def get_initial_virtual_time(self) -> str:
+        return self.get_meta("initial_virtual_time", self.get_virtual_time())
+
     def get_virtual_time(self) -> str:
         return self.get_meta("virtual_time", "2027-07-15T08:00:00Z")
 
+    def get_elapsed_hours(self) -> float:
+        t0 = parse_iso_utc(self.get_initial_virtual_time())
+        now = parse_iso_utc(self.get_virtual_time())
+        return max(0.0, (now - t0).total_seconds() / 3600.0)
+
+    def get_elapsed_days(self) -> float:
+        return self.get_elapsed_hours() / 24.0
+
+    def get_pacing_phase(self, pacing: PacingPolicy | None = None) -> str:
+        pol = pacing or PacingPolicy()
+        days = self.get_elapsed_days()
+        if days < pol.min_days_before_indirect_trace:
+            return "phase_1_absolute_silence"
+        if days < pol.min_days_before_direct_contact:
+            return "phase_2_indirect_anomaly"
+        return "phase_3_delayed_contact"
+
     def advance_virtual_time(self, minutes: int) -> str:
         with self._lock:
-            cur = self.get_virtual_time()
-            dt = datetime.fromisoformat(cur.replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
+            dt = parse_iso_utc(self.get_virtual_time())
             nxt = (dt + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
             self.set_meta("virtual_time", nxt)
             return nxt
+
+    # --- Domain Fate Registry ---
+
+    def get_domain_fate(self, domain: str) -> DomainFate | None:
+        d = extract_domain(domain)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM domain_fates WHERE domain = ?", (d,)
+            ).fetchone()
+            if not row:
+                return None
+            return DomainFate(
+                domain=row["domain"],
+                fate=row["fate"],
+                http_status=row["http_status"],
+                ip_address=row["ip_address"],
+                server_header=row["server_header"],
+                freeze_utc=row["freeze_utc"],
+                tls_not_after_utc=row["tls_not_after_utc"],
+                decay_at_day=row["decay_at_day"],
+                decay_target=row["decay_target"],
+                region=row["region"],
+                base_rtt_ms=row["base_rtt_ms"],
+                notes=row["notes"],
+            )
+
+    def upsert_domain_fate(self, fate: DomainFate, overwrite: bool = True) -> DomainFate:
+        d = extract_domain(fate.domain)
+        with self._lock, self._conn:
+            existing = self.get_domain_fate(d)
+            if existing and not overwrite:
+                return existing
+            self._conn.execute(
+                """
+                INSERT INTO domain_fates(
+                    domain, fate, http_status, ip_address, server_header, freeze_utc,
+                    tls_not_after_utc, decay_at_day, decay_target, region, base_rtt_ms, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(domain) DO UPDATE SET
+                    fate=excluded.fate,
+                    http_status=excluded.http_status,
+                    ip_address=excluded.ip_address,
+                    server_header=excluded.server_header,
+                    freeze_utc=excluded.freeze_utc,
+                    tls_not_after_utc=excluded.tls_not_after_utc,
+                    decay_at_day=excluded.decay_at_day,
+                    decay_target=excluded.decay_target,
+                    region=excluded.region,
+                    base_rtt_ms=excluded.base_rtt_ms,
+                    notes=excluded.notes
+                """,
+                (
+                    d,
+                    fate.fate,
+                    fate.http_status,
+                    fate.ip_address,
+                    fate.server_header,
+                    fate.freeze_utc,
+                    fate.tls_not_after_utc,
+                    fate.decay_at_day,
+                    fate.decay_target,
+                    fate.region,
+                    fate.base_rtt_ms,
+                    fate.notes,
+                ),
+            )
+            return fate.model_copy(update={"domain": d})
+
+    def list_domain_fates(self) -> list[DomainFate]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM domain_fates ORDER BY domain ASC"
+            ).fetchall()
+            return [
+                DomainFate(
+                    domain=r["domain"],
+                    fate=r["fate"],
+                    http_status=r["http_status"],
+                    ip_address=r["ip_address"],
+                    server_header=r["server_header"],
+                    freeze_utc=r["freeze_utc"],
+                    tls_not_after_utc=r["tls_not_after_utc"],
+                    decay_at_day=r["decay_at_day"],
+                    decay_target=r["decay_target"],
+                    region=r["region"],
+                    base_rtt_ms=r["base_rtt_ms"],
+                    notes=r["notes"],
+                )
+                for r in rows
+            ]
+
+    def domain_fate_summary(self) -> dict[str, int]:
+        counts: dict[str, int] = {
+            "alive_cached": 0,
+            "alive_automated": 0,
+            "degraded_5xx": 0,
+            "tls_expired": 0,
+            "dead_nxdomain": 0,
+        }
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT fate, COUNT(*) AS cnt FROM domain_fates GROUP BY fate"
+            ).fetchall()
+            for r in rows:
+                counts[str(r["fate"])] = int(r["cnt"])
+        return counts
+
+    # --- Virtual Pages ---
 
     def get_page(self, url: str) -> VirtualPage | None:
         norm = normalize_url(url)
@@ -274,6 +446,8 @@ class WorldLedger:
                 for r in rows
             ]
 
+    # --- World & Simulation Events ---
+
     def add_world_event(self, event: WorldEvent) -> WorldEvent:
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -344,13 +518,16 @@ class WorldLedger:
                 for r in rows
             ]
 
+    # --- Outbound Signals ---
+
     def record_outbound_signal(self, signal: OutboundSignal) -> OutboundSignal:
         with self._lock, self._conn:
             cur = self._conn.execute(
                 """
                 INSERT INTO outbound_signals(
-                    virtual_time, method, url, headers_json, body, handled, director_response, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    virtual_time, method, url, headers_json, body, accepted, http_status,
+                    handled, director_response, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     signal.virtual_time,
@@ -358,6 +535,8 @@ class WorldLedger:
                     normalize_url(signal.url),
                     json.dumps(signal.headers, ensure_ascii=False),
                     signal.body,
+                    1 if signal.accepted else 0,
+                    int(signal.http_status),
                     1 if signal.handled else 0,
                     signal.director_response,
                     signal.created_at,
@@ -380,6 +559,8 @@ class WorldLedger:
                     url=r["url"],
                     headers=json.loads(r["headers_json"]),
                     body=r["body"],
+                    accepted=bool(r["accepted"]),
+                    http_status=int(r["http_status"]),
                     handled=bool(r["handled"]),
                     director_response=r["director_response"],
                     created_at=r["created_at"],
@@ -393,6 +574,8 @@ class WorldLedger:
                 "UPDATE outbound_signals SET handled = 1, director_response = ? WHERE id = ?",
                 (director_response, signal_id),
             )
+
+    # --- Director Briefings ---
 
     def add_briefing(self, briefing: DirectorBriefing) -> DirectorBriefing:
         with self._lock, self._conn:
@@ -439,12 +622,13 @@ class WorldLedger:
     def build_world_context_summary(self) -> str:
         bible = self.get_meta("world_bible")
         vtime = self.get_virtual_time()
+        elapsed_d = self.get_elapsed_days()
         events = self.list_world_events(limit=40)
         timeline = "\n".join(f"- [{e.virtual_time}] ({e.actor}/{e.kind}) {e.summary}" for e in events)
         pages = self.list_pages()
         known_urls = "\n".join(f"- {p.url} (rev {p.revision}, {p.source})" for p in pages[:30])
         return (
-            f"Current Virtual Time: {vtime}\n\n"
+            f"Current Virtual Time: {vtime} (Elapsed: {elapsed_d:.2f} days)\n\n"
             f"World Bible:\n{bible}\n\n"
             f"Canonical World Timeline:\n{timeline}\n\n"
             f"Known Cached Endpoints:\n{known_urls}"

@@ -26,11 +26,12 @@ async def test_synthetic_proxy_anchor_generation_transparent_and_write(tmp_path:
         event_bus=bus,
         llm_router=LLMRouter(),
         webgen_config=ModelEndpointConfig(provider="mock", model="mock-webgen"),
+        write_channels=scenario.write_channels,
     )
     await proxy.start()
     try:
         async with httpx.AsyncClient() as client:
-            # 1. Anchor page via transparent Host-header routing (QEMU guestfwd style, zero HTTP_PROXY)
+            # 1. Anchor page via transparent Host-header routing (dynamic weather physics!)
             r_anchor = await client.get(
                 f"{proxy.base_url}/v1/current.json",
                 headers={"Host": "api.weather.kyiv.ua"},
@@ -56,7 +57,7 @@ async def test_synthetic_proxy_anchor_generation_transparent_and_write(tmp_path:
             cached = ledger.get_page("http://telemetry.iss.nasa.gov/status.json")
             assert cached is not None and cached.source == "generated" and cached.revision == 1
 
-            # 3. Outbound POST write captured as World Signal
+            # 3. Configured writable channel POST is accepted & captured
             r_post = await client.post(
                 f"{proxy.base_url}/__fetch__",
                 params={"url": "http://wsprnet.org/api/beacon/tx"},
@@ -65,6 +66,7 @@ async def test_synthetic_proxy_anchor_generation_transparent_and_write(tmp_path:
             assert r_post.status_code == 202
             signals = ledger.list_outbound_signals(unhandled_only=True)
             assert len(signals) == 1
+            assert signals[0].accepted is True
             assert signals[0].url == "http://wsprnet.org/api/beacon/tx"
     finally:
         await proxy.stop()

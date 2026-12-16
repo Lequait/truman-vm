@@ -5,14 +5,15 @@ import os
 import shutil
 from pathlib import Path
 
+from truman_vm.core.ledger import parse_iso_utc
 from truman_vm.sandbox.base import CommandResult, SandboxBackend, SandboxInfo
 
 
 class LocalSandboxBackend(SandboxBackend):
     """Zero-VM jailed directory sandbox for fast development and GitHub Actions CI.
 
-    Routes HTTP tools to the live SyntheticInternetProxy while preserving exact
-    contract parity with QemuVmBackend (including file snapshots & restore).
+    Preserves full contract parity with QemuVmBackend (file snapshots, historical mtime,
+    and synchronized virtual clock).
     """
 
     def __init__(
@@ -22,7 +23,7 @@ class LocalSandboxBackend(SandboxBackend):
         virtual_time: str,
     ) -> None:
         self.root_dir = Path(root_dir).resolve()
-        self.workspace_dir = self.root_dir / "workspace"
+        self.workspace_dir = self.root_dir / "home_alex"
         self.snapshots_dir = self.root_dir / "snapshots"
         self.proxy_url = proxy_url
         self.virtual_time = virtual_time
@@ -30,8 +31,9 @@ class LocalSandboxBackend(SandboxBackend):
 
     def _safe_path(self, rel_path: str) -> Path:
         cleaned = rel_path.lstrip("/\\")
-        if cleaned.startswith("workspace/"):
-            cleaned = cleaned[len("workspace/") :]
+        for prefix in ("workspace/", "home/alex/"):
+            if cleaned.startswith(prefix):
+                cleaned = cleaned[len(prefix) :]
         target = (self.workspace_dir / cleaned).resolve()
         if self.workspace_dir not in target.parents and target != self.workspace_dir:
             raise ValueError(f"Path escapes sandbox workspace: {rel_path}")
@@ -45,21 +47,25 @@ class LocalSandboxBackend(SandboxBackend):
     async def stop(self) -> None:
         self._started = False
 
+    async def set_virtual_time(self, iso_time: str) -> None:
+        self.virtual_time = iso_time
+
     async def exec_command(self, command: str, timeout: int = 30) -> CommandResult:
         if not self._started:
             await self.start()
-        # Normalize /workspace references for cross-platform local verification
-        normalized_cmd = command.replace("/workspace/", str(self.workspace_dir).replace("\\", "/") + "/")
-        normalized_cmd = normalized_cmd.replace("/workspace", str(self.workspace_dir).replace("\\", "/"))
+        ws = str(self.workspace_dir).replace("\\", "/")
+        normalized_cmd = (
+            command.replace("/home/alex/", ws + "/")
+            .replace("/home/alex", ws)
+            .replace("/workspace/", ws + "/")
+            .replace("/workspace", ws)
+        )
 
         env = os.environ.copy()
-        env["TRUMAN_VIRTUAL_TIME"] = self.virtual_time
-        env["TRUMAN_PROXY_URL"] = self.proxy_url
         env["HTTP_PROXY"] = self.proxy_url
         env["http_proxy"] = self.proxy_url
 
         if os.name == "nt":
-            # Handle common POSIX-style read commands cleanly on Windows local backend
             if normalized_cmd.strip().startswith("cat "):
                 parts = normalized_cmd.strip().split()
                 if len(parts) >= 2:
@@ -101,12 +107,18 @@ class LocalSandboxBackend(SandboxBackend):
             success=(rc == 0),
         )
 
-    async def write_file(self, rel_path: str, content: str) -> str:
+    async def write_file(self, rel_path: str, content: str, mtime: str | None = None) -> str:
         if not self._started:
             await self.start()
         target = self._safe_path(rel_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+        if mtime:
+            try:
+                ts = parse_iso_utc(mtime).timestamp()
+                os.utime(target, (ts, ts))
+            except Exception:
+                pass
         return str(target.relative_to(self.workspace_dir)).replace("\\", "/")
 
     async def read_file(self, rel_path: str) -> str:

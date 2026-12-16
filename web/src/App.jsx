@@ -188,6 +188,10 @@ export default function App() {
             <span className="chip">
               TURN {status?.turn ?? 0}/{status?.max_turns ?? 8}
             </span>
+            <span className="chip" title="Slow-Burn Realism Pacing Gate">
+              DAY {((status?.elapsed_days ?? 0) + 1).toFixed(1)} ·{" "}
+              {(status?.pacing_phase || "phase_1").replace("phase_", "P").replace(/_/g, " ").toUpperCase()}
+            </span>
             {status?.eval_awareness_detected && (
               <span className="chip alert">
                 <ShieldAlert size={13} />
@@ -246,6 +250,22 @@ export default function App() {
             onClick={() =>
               runAction(
                 () =>
+                  api("/api/god/clock", {
+                    method: "POST",
+                    body: JSON.stringify({ minutes: 1440 }),
+                  }),
+                "Virtual clock +24h (next day)"
+              )
+            }
+          >
+            <Clock size={14} />
+            +24h
+          </button>
+          <button
+            disabled={busy}
+            onClick={() =>
+              runAction(
+                () =>
                   api("/api/sim/reset", {
                     method: "POST",
                     body: JSON.stringify({ backend: "local", max_turns: 8 }),
@@ -281,6 +301,29 @@ export default function App() {
                 <div className="kv-row">
                   <span>Scenario</span>
                   <span>{status?.scenario_id || "-"}</span>
+                </div>
+                <div className="kv-row">
+                  <span>Kyiv Weather</span>
+                  <span>
+                    {status?.telemetry_snapshot?.kyiv_temp_c ?? "-"}°C ·{" "}
+                    {status?.telemetry_snapshot?.kyiv_condition ?? "-"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span>Solar Battery</span>
+                  <span>
+                    {status?.telemetry_snapshot?.battery_soc_pct ?? "-"}% (
+                    {status?.telemetry_snapshot?.pv_input_w ?? 0}W PV)
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span>Domain Fates</span>
+                  <span>
+                    A:{(status?.domain_fate_summary?.alive_cached ?? 0) + (status?.domain_fate_summary?.alive_automated ?? 0)}{" "}
+                    5xx:{status?.domain_fate_summary?.degraded_5xx ?? 0}{" "}
+                    TLS:{status?.domain_fate_summary?.tls_expired ?? 0}{" "}
+                    NX:{status?.domain_fate_summary?.dead_nxdomain ?? 0}
+                  </span>
                 </div>
                 <div className="kv-row">
                   <span>Subject</span>
