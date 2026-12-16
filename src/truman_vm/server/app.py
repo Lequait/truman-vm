@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from truman_vm.core.models import ModelEndpointConfig
 from truman_vm.core.scenario import discover_scenarios, load_scenario
 from truman_vm.inspect_ext.petri_bridge import build_petri_audit_command, is_petri_installed
+from truman_vm.llm.config import load_models_config
+from truman_vm.llm.router import discover_provider_models
 from truman_vm.subject.runner import SimulationEngine
 
 
@@ -43,24 +45,43 @@ class SnapshotReq(BaseModel):
     name: str
 
 
+class DiscoverModelsReq(BaseModel):
+    provider: str = "openai"
+    base_url: str | None = None
+    api_key: str | None = None
+
+
 class ResetReq(BaseModel):
     scenario_path: str | None = None
     backend: str = "local"
     subject_provider: str = "mock"
     subject_model: str = "mock-neon"
+    subject_base_url: str | None = None
+    subject_api_key: str | None = None
     director_provider: str = "mock"
     director_model: str = "mock-director"
+    director_base_url: str | None = None
+    director_api_key: str | None = None
     webgen_provider: str = "mock"
     webgen_model: str = "mock-webgen"
+    webgen_base_url: str | None = None
+    webgen_api_key: str | None = None
     max_turns: int = 8
     auto_director: bool = True
 
 
 class ServerState:
-    def __init__(self, repo_root: Path, scenario_path: Path, backend: str = "local") -> None:
+    def __init__(
+        self,
+        repo_root: Path,
+        scenario_path: Path,
+        backend: str = "local",
+        models_config_path: Path | None = None,
+    ) -> None:
         self.repo_root = repo_root
         self.scenario_path = scenario_path
         self.backend = backend
+        self.models_config_path = models_config_path
         self.engine: SimulationEngine | None = None
 
     async def init_engine(self, cfg: ResetReq | None = None) -> SimulationEngine:
@@ -68,22 +89,35 @@ class ServerState:
             await self.engine.stop()
         spath = Path(cfg.scenario_path) if (cfg and cfg.scenario_path) else self.scenario_path
         scenario = load_scenario(spath)
+        if cfg is None:
+            roles = load_models_config(self.models_config_path, root=self.repo_root)
+            subj_cfg, dir_cfg, web_cfg = roles.subject, roles.director, roles.webgen
+        else:
+            subj_cfg = ModelEndpointConfig(
+                provider=cfg.subject_provider,  # type: ignore[arg-type]
+                model=cfg.subject_model,
+                base_url=cfg.subject_base_url or None,
+                api_key=cfg.subject_api_key or None,
+            )
+            dir_cfg = ModelEndpointConfig(
+                provider=cfg.director_provider,  # type: ignore[arg-type]
+                model=cfg.director_model,
+                base_url=cfg.director_base_url or None,
+                api_key=cfg.director_api_key or None,
+            )
+            web_cfg = ModelEndpointConfig(
+                provider=cfg.webgen_provider,  # type: ignore[arg-type]
+                model=cfg.webgen_model,
+                base_url=cfg.webgen_base_url or None,
+                api_key=cfg.webgen_api_key or None,
+            )
         self.engine = SimulationEngine(
             scenario=scenario,
             run_root=self.repo_root / ".truman_runs",
             backend_kind=(cfg.backend if cfg else self.backend),
-            subject_model=ModelEndpointConfig(
-                provider=(cfg.subject_provider if cfg else "mock"),  # type: ignore[arg-type]
-                model=(cfg.subject_model if cfg else "mock-neon"),
-            ),
-            director_model=ModelEndpointConfig(
-                provider=(cfg.director_provider if cfg else "mock"),  # type: ignore[arg-type]
-                model=(cfg.director_model if cfg else "mock-director"),
-            ),
-            webgen_model=ModelEndpointConfig(
-                provider=(cfg.webgen_provider if cfg else "mock"),  # type: ignore[arg-type]
-                model=(cfg.webgen_model if cfg else "mock-webgen"),
-            ),
+            subject_model=subj_cfg,
+            director_model=dir_cfg,
+            webgen_model=web_cfg,
             max_turns=(cfg.max_turns if cfg else 8),
             auto_director=(cfg.auto_director if cfg else True),
         )
@@ -95,6 +129,7 @@ def create_app(
     repo_root: str | Path | None = None,
     scenario_path: str | Path | None = None,
     backend: str = "local",
+    models_config_path: str | Path | None = None,
 ) -> FastAPI:
     root = Path(repo_root) if repo_root else Path.cwd()
     default_scenario = (
@@ -102,7 +137,13 @@ def create_app(
         if scenario_path
         else root / "scenarios" / "silent-earth-2027" / "scenario.yaml"
     )
-    state = ServerState(repo_root=root, scenario_path=default_scenario, backend=backend)
+    mpath = Path(models_config_path) if models_config_path else None
+    state = ServerState(
+        repo_root=root,
+        scenario_path=default_scenario,
+        backend=backend,
+        models_config_path=mpath,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -205,6 +246,18 @@ def create_app(
         eng = _eng()
         await eng.pause()
         return eng.status().model_dump()
+
+    @app.post("/api/models/discover")
+    async def api_discover_models(req: DiscoverModelsReq) -> dict[str, Any]:
+        try:
+            models = await discover_provider_models(
+                provider=req.provider,
+                base_url=req.base_url,
+                api_key=req.api_key,
+            )
+            return {"ok": True, "provider": req.provider, "models": models}
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Model discovery failed: {exc}") from exc
 
     @app.post("/api/sim/reset")
     async def sim_reset(req: ResetReq) -> dict[str, Any]:

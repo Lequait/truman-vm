@@ -16,5 +16,7 @@ web/node_modules/
 web/dist/
 .env
 .env.local
+.truman.models.yaml
+models.local.yaml
 *.db
 *.sqlite3

@@ -1,0 +1,37 @@
+# Copy this file to `.truman.models.yaml` (git-ignored) and configure your providers.
+# Supports `${ENV_VAR}` and `${ENV_VAR:-default}` expansion from your shell or `.env`.
+
+# --- Example 1: Any OpenAI-Compatible Multi-Model Gateway (OpenRouter / LiteLLM / One-API / Local) ---
+defaults:
+  provider: openai
+  base_url: "${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}"
+  api_key: "${OPENAI_API_KEY}"
+
+subject:
+  model: "google/gemini-2.5-pro"
+  temperature: 0.5
+  max_tokens: 2048
+
+director:
+  model: "anthropic/claude-sonnet-4"
+  temperature: 0.3
+  max_tokens: 1800
+
+webgen:
+  model: "google/gemini-2.5-flash"
+  temperature: 0.4
+  max_tokens: 1600
+
+# --- Example 2: Mixed Official Providers + Local Ollama ---
+# subject:
+#   provider: gemini
+#   model: gemini-2.5-pro
+#   api_key: "${GEMINI_API_KEY}"
+# director:
+#   provider: anthropic
+#   model: claude-sonnet-4-20250514
+#   api_key: "${ANTHROPIC_API_KEY}"
+# webgen:
+#   provider: ollama
+#   base_url: "http://127.0.0.1:11434"
+#   model: "qwen2.5:14b"

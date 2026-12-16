@@ -147,3 +147,61 @@ class LLMRouter:
                 for block in data.get("content", [])
                 if block.get("type") == "text"
             )
+
+
+async def discover_provider_models(
+    provider: str = "openai",
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> list[str]:
+    """Query an OpenAI-compatible (`/models`), Ollama (`/api/tags`), or Gemini endpoint for model IDs."""
+    prov = provider.lower().strip()
+    if prov == "mock":
+        return ["mock-neon", "mock-director", "mock-webgen"]
+
+    if prov == "ollama":
+        url = (base_url or os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434").rstrip("/")
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(f"{url}/api/tags")
+            resp.raise_for_status()
+            data = resp.json()
+            return sorted(str(m.get("name", "")) for m in data.get("models", []) if m.get("name"))
+
+    if prov == "openai":
+        url = (base_url or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+        key = api_key or os.getenv("OPENAI_API_KEY") or ""
+        headers: dict[str, str] = {}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(f"{url}/models", headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            items = data.get("data", data if isinstance(data, list) else [])
+            return sorted(str(m.get("id", "")) for m in items if isinstance(m, dict) and m.get("id"))
+
+    if prov == "gemini":
+        key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+        url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(f"{url}/models", params={"key": key})
+            resp.raise_for_status()
+            data = resp.json()
+            out: list[str] = []
+            for m in data.get("models", []):
+                name = str(m.get("name", ""))
+                if name.startswith("models/"):
+                    name = name[len("models/") :]
+                if name:
+                    out.append(name)
+            return sorted(out)
+
+    if prov == "anthropic":
+        return [
+            "claude-opus-4-1",
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest",
+        ]
+
+    raise ValueError(f"Unsupported provider for discovery: {provider}")

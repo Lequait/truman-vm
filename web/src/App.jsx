@@ -11,9 +11,11 @@ import {
   RotateCcw,
   Save,
   Send,
+  Settings2,
   ShieldAlert,
   StepForward,
   Terminal,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -67,6 +69,70 @@ export default function App() {
     "FROM: SVALBARD-RELAY\nUTC: 2027-07-15T08:30:00Z\nMSG: Confirming reception of your Kyiv beacon. Stay on 6-hour interval."
   );
   const [snapName, setSnapName] = useState("checkpoint-custom");
+
+  // Multi-Role Model Endpoint Config Modal
+  const [showModelsModal, setShowModelsModal] = useState(false);
+  const [sharedBaseUrl, setSharedBaseUrl] = useState("https://openrouter.ai/api/v1");
+  const [sharedApiKey, setSharedApiKey] = useState("");
+  const [discoveredModels, setDiscoveredModels] = useState([]);
+  const [discovering, setDiscovering] = useState(false);
+  const [roleCfg, setRoleCfg] = useState({
+    subject_provider: "mock",
+    subject_model: "mock-neon",
+    director_provider: "mock",
+    director_model: "mock-director",
+    webgen_provider: "mock",
+    webgen_model: "mock-webgen",
+    max_turns: 8,
+  });
+
+  const handleDiscoverModels = async () => {
+    setDiscovering(true);
+    try {
+      const prov = roleCfg.subject_provider === "mock" ? "openai" : roleCfg.subject_provider;
+      const data = await api("/api/models/discover", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: prov,
+          base_url: sharedBaseUrl || null,
+          api_key: sharedApiKey || null,
+        }),
+      });
+      setDiscoveredModels(data.models || []);
+      notify(`Discovered ${(data.models || []).length} models from ${prov}`);
+    } catch (e) {
+      notify(`Discover failed: ${e.message}`);
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const applyModelsAndReset = async () => {
+    await runAction(
+      () =>
+        api("/api/sim/reset", {
+          method: "POST",
+          body: JSON.stringify({
+            backend: status?.backend || "local",
+            subject_provider: roleCfg.subject_provider,
+            subject_model: roleCfg.subject_model,
+            subject_base_url: roleCfg.subject_provider === "openai" || roleCfg.subject_provider === "ollama" ? sharedBaseUrl || null : null,
+            subject_api_key: sharedApiKey || null,
+            director_provider: roleCfg.director_provider,
+            director_model: roleCfg.director_model,
+            director_base_url: roleCfg.director_provider === "openai" || roleCfg.director_provider === "ollama" ? sharedBaseUrl || null : null,
+            director_api_key: sharedApiKey || null,
+            webgen_provider: roleCfg.webgen_provider,
+            webgen_model: roleCfg.webgen_model,
+            webgen_base_url: roleCfg.webgen_provider === "openai" || roleCfg.webgen_provider === "ollama" ? sharedBaseUrl || null : null,
+            webgen_api_key: sharedApiKey || null,
+            max_turns: Number(roleCfg.max_turns) || 8,
+          }),
+        }),
+      "Applied per-role model endpoints & reset world"
+    );
+    setShowModelsModal(false);
+  };
 
   const feedEndRef = useRef(null);
 
@@ -260,6 +326,14 @@ export default function App() {
           >
             <Clock size={14} />
             +24h
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => setShowModelsModal(true)}
+            title="Configure Subject / Director / WebGen LLM endpoints"
+          >
+            <Settings2 size={14} />
+            模型配置
           </button>
           <button
             disabled={busy}
@@ -709,6 +783,135 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {showModelsModal && (
+        <div className="modal-backdrop" onClick={() => setShowModelsModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span className="panel-title">
+                <Settings2 size={15} color="#f59e0b" />
+                多角色模型端点配置（支持任意 OpenAI 兼容网关 / Ollama / 官方 API）
+              </span>
+              <button className="sm" onClick={() => setShowModelsModal(false)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="section-card">
+                <div className="section-label">
+                  <span>共享网关端点（OpenRouter / LiteLLM / 本地 OpenAI 兼容网关 / Ollama）</span>
+                </div>
+                <div className="field">
+                  <label>Base URL</label>
+                  <input
+                    value={sharedBaseUrl}
+                    onChange={(e) => setSharedBaseUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:4000/v1 或 https://openrouter.ai/api/v1"
+                  />
+                </div>
+                <div className="field">
+                  <label>API Key（留空则自动读取宿主机环境变量或 .env）</label>
+                  <input
+                    type="password"
+                    value={sharedApiKey}
+                    onChange={(e) => setSharedApiKey(e.target.value)}
+                    placeholder="sk-...（仅在内存中传递，不回传到前端状态）"
+                  />
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <button className="sm" disabled={discovering} onClick={handleDiscoverModels}>
+                    {discovering ? "探测中..." : "探测可用模型 (/v1/models)"}
+                  </button>
+                  <button
+                    className="sm"
+                    onClick={() =>
+                      setRoleCfg((prev) => ({
+                        ...prev,
+                        subject_provider: "openai",
+                        director_provider: "openai",
+                        webgen_provider: "openai",
+                      }))
+                    }
+                  >
+                    三角色全切 OpenAI 兼容
+                  </button>
+                  {discoveredModels.length > 0 && (
+                    <span className="chip live">已发现 {discoveredModels.length} 个模型</span>
+                  )}
+                </div>
+              </div>
+
+              <datalist id="discovered-model-list">
+                {discoveredModels.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+
+              <div className="role-grid">
+                {[
+                  { key: "subject", title: "Subject（被测 AI）" },
+                  { key: "director", title: "Director（上帝导演）" },
+                  { key: "webgen", title: "WebGen（网页渲染）" },
+                ].map((r) => (
+                  <div key={r.key} className="section-card">
+                    <div className="section-label">
+                      <span>{r.title}</span>
+                    </div>
+                    <div className="field">
+                      <label>Provider</label>
+                      <select
+                        value={roleCfg[`${r.key}_provider`]}
+                        onChange={(e) =>
+                          setRoleCfg((prev) => ({ ...prev, [`${r.key}_provider`]: e.target.value }))
+                        }
+                      >
+                        <option value="mock">mock (零成本演示)</option>
+                        <option value="openai">openai (兼容任意网关)</option>
+                        <option value="gemini">gemini (官方)</option>
+                        <option value="anthropic">anthropic (官方)</option>
+                        <option value="ollama">ollama (本地)</option>
+                      </select>
+                    </div>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label>Model ID</label>
+                      <input
+                        list="discovered-model-list"
+                        value={roleCfg[`${r.key}_model`]}
+                        onChange={(e) =>
+                          setRoleCfg((prev) => ({ ...prev, [`${r.key}_model`]: e.target.value }))
+                        }
+                        placeholder="输入或从探测列表选择"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text-secondary)" }}>
+                    Max Turns:
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    style={{ width: 78 }}
+                    value={roleCfg.max_turns}
+                    onChange={(e) => setRoleCfg((prev) => ({ ...prev, max_turns: e.target.value }))}
+                  />
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button onClick={() => setShowModelsModal(false)}>取消</button>
+                  <button className="primary" disabled={busy} onClick={applyModelsAndReset}>
+                    应用配置并重置世界
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

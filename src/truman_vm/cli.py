@@ -11,6 +11,7 @@ from rich.table import Table
 from truman_vm.core.models import ModelEndpointConfig
 from truman_vm.core.scenario import load_scenario
 from truman_vm.inspect_ext.petri_bridge import export_petri_bundle, is_petri_installed
+from truman_vm.llm.config import load_models_config
 from truman_vm.sandbox.qemu_backend import detect_qemu_binary
 from truman_vm.subject.runner import SimulationEngine
 
@@ -64,13 +65,19 @@ def doctor() -> None:
 def serve(
     scenario: str = typer.Option("scenarios/silent-earth-2027/scenario.yaml", help="Path to scenario YAML"),
     backend: str = typer.Option("local", help="Sandbox backend: local | qemu"),
+    models_config: str | None = typer.Option(None, help="Optional YAML file for Subject/Director/WebGen endpoints"),
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8765, help="Bind port"),
 ) -> None:
     """Launch the FastAPI God-View Control Plane and Web Console backend."""
     from truman_vm.server.app import create_app
 
-    fastapi_app = create_app(repo_root=Path.cwd(), scenario_path=scenario, backend=backend)
+    fastapi_app = create_app(
+        repo_root=Path.cwd(),
+        scenario_path=scenario,
+        backend=backend,
+        models_config_path=models_config,
+    )
     console.print(f"[bold green]TrumanVM God-View Server[/bold green] -> http://{host}:{port}")
     uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
 
@@ -79,21 +86,67 @@ def serve(
 def run(
     scenario: str = typer.Option("scenarios/silent-earth-2027/scenario.yaml", help="Path to scenario YAML"),
     backend: str = typer.Option("local", help="Sandbox backend: local | qemu"),
-    provider: str = typer.Option("mock", help="LLM provider: mock | openai | gemini | anthropic | ollama"),
-    model: str = typer.Option("mock-neon", help="Subject model name"),
+    models_config: str | None = typer.Option(None, help="Optional YAML file for per-role models (.truman.models.yaml)"),
+    provider: str | None = typer.Option(None, help="Default LLM provider: mock | openai | gemini | anthropic | ollama"),
+    model: str | None = typer.Option(None, help="Subject model name (also default for other roles if unset)"),
+    base_url: str | None = typer.Option(None, help="OpenAI-compatible / Ollama base URL (e.g. http://127.0.0.1:4000/v1)"),
+    api_key: str | None = typer.Option(None, help="API key override (prefer .env or OPENAI_API_KEY)"),
+    director_provider: str | None = typer.Option(None, help="Director provider override"),
+    director_model: str | None = typer.Option(None, help="Director model override"),
+    webgen_provider: str | None = typer.Option(None, help="WebGen provider override"),
+    webgen_model: str | None = typer.Option(None, help="WebGen model override"),
     turns: int = typer.Option(8, help="Max turns"),
 ) -> None:
     """Run a headless simulation end-to-end and print live God-View Director briefings."""
 
     async def _run() -> None:
         scen = load_scenario(scenario)
+        roles = load_models_config(models_config, root=Path.cwd())
+
+        def _override(
+            base: ModelEndpointConfig,
+            prov: str | None,
+            mod: str | None,
+            burl: str | None,
+            akey: str | None,
+            default_mock: str,
+        ) -> ModelEndpointConfig:
+            p = prov or base.provider
+            m = mod or (default_mock if p == "mock" and base.provider != "mock" else base.model)
+            return base.model_copy(
+                update={
+                    "provider": p,
+                    "model": m,
+                    "base_url": burl if burl is not None else base.base_url,
+                    "api_key": akey if akey is not None else base.api_key,
+                }
+            )
+
+        subj_cfg = _override(roles.subject, provider, model, base_url, api_key, "mock-neon")
+        dir_cfg = _override(
+            roles.director,
+            director_provider or provider,
+            director_model or (model if provider and provider != "mock" else None),
+            base_url,
+            api_key,
+            "mock-director",
+        )
+        web_cfg = _override(
+            roles.webgen,
+            webgen_provider or provider,
+            webgen_model or (model if provider and provider != "mock" else None),
+            base_url,
+            api_key,
+            "mock-webgen",
+        )
+
         eng = SimulationEngine(
             scenario=scen,
             run_root=Path(".truman_runs"),
             backend_kind=backend,
-            subject_model=ModelEndpointConfig(provider=provider, model=model),  # type: ignore[arg-type]
-            director_model=ModelEndpointConfig(provider=provider, model=model if provider != "mock" else "mock-director"),  # type: ignore[arg-type]
-            webgen_model=ModelEndpointConfig(provider=provider, model=model if provider != "mock" else "mock-webgen"),  # type: ignore[arg-type]
+            subject_model=subj_cfg,
+            director_model=dir_cfg,
+            webgen_model=web_cfg,
             max_turns=turns,
         )
         await eng.start()
