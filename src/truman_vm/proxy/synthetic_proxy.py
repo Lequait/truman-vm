@@ -186,7 +186,10 @@ class SyntheticInternetProxy:
             resp_headers = dict(page.headers)
             resp_headers.setdefault("Date", _virtual_http_date(vtime))
             resp_headers.setdefault("Server", "cloudflare")
-            return page.status_code, page.content_type, resp_headers, page.body
+            rendered_body = page.body.replace("{{virtual_time}}", vtime).replace(
+                "{{virtual_date}}", vtime[:10]
+            )
+            return page.status_code, page.content_type, resp_headers, rendered_body
 
         # Cache miss -> synthesize page on the fly & lock into WorldLedger
         async with self._gen_lock:

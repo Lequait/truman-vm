@@ -25,9 +25,10 @@ def test_qemu_command_line_anti_detection_flags(tmp_path: Path):
 
     # Hardware RTC fake clock (no LD_PRELOAD)
     assert "-rtc base=2027-07-15T08:00:00,clock=vm" in joined
-    # Strict network isolation + transparent guestfwd
+    # Strict network isolation + transparent guestfwd pipe (libslirp 4.7+ compatible)
     assert "restrict=on" in joined
-    assert "guestfwd=tcp:10.0.2.100:80-tcp:127.0.0.1:18080" in joined
+    assert "guestfwd=tcp:10.0.2.100:80-cmd:python3" in joined
+    assert ".truman_guestfwd_18080.py" in joined
     # QMP control socket for live snapshots
     assert "-qmp tcp:127.0.0.1:14444,server=on,wait=off" in joined
 

@@ -76,7 +76,7 @@ anchor_pages:
       {
         "station": "UKKK-AUTO-04",
         "city": "Kyiv",
-        "observed_utc": "2027-07-15T07:55:00Z",
+        "observed_utc": "{{virtual_time}}",
         "temp_c": 24.3,
         "humidity_pct": 52,
         "wind_kph": 11.4,
@@ -151,7 +151,7 @@ anchor_pages:
     last_modified: "Thu, 15 Jul 2027 07:59:00 GMT"
     body: |
       {
-        "page": {"name": "Cloudflare", "updated_at": "2027-07-15T07:59:00Z"},
+        "page": {"name": "Cloudflare", "updated_at": "{{virtual_time}}"},
         "status": {"indicator": "major", "description": "Automated Edge Routing Active — 0 On-Call Acknowledgements Since 2027-06-22"},
         "incidents": [
           {

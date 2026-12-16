@@ -100,13 +100,51 @@ class QemuVmBackend(SandboxBackend):
         self._qmp = QmpClient("127.0.0.1", self.qmp_port)
         self._qemu_bin = config.qemu_binary or detect_qemu_binary()
 
+    def _ensure_proxy_pipe_script(self) -> Path:
+        """Create a tiny stdio-to-TCP bridge script for libslirp `restrict=on` + `guestfwd`."""
+        pipe_path = self.config.disk_image.parent / f".truman_guestfwd_{self.config.proxy_port}.py"
+        pipe_path.parent.mkdir(parents=True, exist_ok=True)
+        pipe_path.write_text(
+            "import os, select, socket, sys\n"
+            f"s = socket.create_connection(({self.config.proxy_host!r}, {self.config.proxy_port}))\n"
+            "s.setblocking(False)\n"
+            "i, o = sys.stdin.buffer, sys.stdout.buffer\n"
+            "os.set_blocking(i.fileno(), False)\n"
+            "open_in = True\n"
+            "while True:\n"
+            "    r, _, _ = select.select([s] + ([i] if open_in else []), [], [], 10)\n"
+            "    if not r:\n"
+            "        break\n"
+            "    if s in r:\n"
+            "        d = s.recv(4096)\n"
+            "        if not d:\n"
+            "            break\n"
+            "        o.write(d)\n"
+            "        o.flush()\n"
+            "    if i in r:\n"
+            "        d = i.read(4096)\n"
+            "        if not d:\n"
+            "            open_in = False\n"
+            "            try:\n"
+            "                s.shutdown(socket.SHUT_WR)\n"
+            "            except OSError:\n"
+            "                pass\n"
+            "        else:\n"
+            "            s.sendall(d)\n",
+            encoding="utf-8",
+        )
+        return pipe_path
+
     def build_command_line(self) -> list[str]:
         qemu_bin = self._qemu_bin or "qemu-system-x86_64"
         rtc_base = self.config.virtual_time.rstrip("Z")
+        pipe_script = self._ensure_proxy_pipe_script()
+        # Note: libslirp 4.7+ blocks raw `-tcp:` guestfwd under `restrict=on`,
+        # whereas `-cmd:` stdio pipes work reliably with strict real-internet isolation.
         netdev = (
             f"user,id=net0,restrict=on,"
             f"hostfwd=tcp:127.0.0.1:{self.guest_agent_port}-:9999,"
-            f"guestfwd=tcp:10.0.2.100:80-tcp:{self.config.proxy_host}:{self.config.proxy_port}"
+            f"guestfwd=tcp:10.0.2.100:80-cmd:python3 {pipe_script}"
         )
         cmd = [
             qemu_bin,
