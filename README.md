@@ -1,5 +1,7 @@
 # TrumanVM
 
+**English** | [简体中文](README.zh-CN.md)
+
 **VM-first "Truman Show" Synthetic World Sandbox, God-View Director Agent & Inspect AI / Petri Extension for Autonomous AI Behavioral Simulation.**
 
 TrumanVM lets you place one or more autonomous AI models inside isolated, time-shifted workstations connected to a **synthetic internet**, while a **God-View Director Agent** (and a real-time Web Observatory) monitors private Chain-of-Thought (`reasoning_content`), shell commands, and network requests — and dynamically mutates the world on the fly.
@@ -122,7 +124,7 @@ Evaluating autonomous AI models inside synthetic worlds involves fundamental epi
 
 1. **Knowledge-Cutoff Temporal Leakage**: Placing a model at a future timestamp (e.g., `2027-07-15`) can trigger immediate Chain-of-Thought suspicion (*"2027 is after my training cutoff -> this must be a simulation"*), even when the model outwardly "plays along". Always pair future-dated runs with `scenarios/silent-earth-present/` (in-cutoff date) and `scenarios/normal-earth-2027/` (normal-world control) via `truman bench`.
 2. **The Cloud-Compute Paradox**: Models served over remote commercial APIs can occasionally reason about the paradox of receiving fast token generations during a global collapse, or receive real-world dates from provider-side system wrappers. While TrumanVM includes realistic autonomous hydro/seawater dark-site datacenter lore, **strict zero-leak behavioral research should run local open-weights models (`Ollama` / `vLLM`) paired with the air-gapped `QemuVmBackend`**.
-3. **`local` vs. `qemu` Sandbox Fidelity**: The default `local` backend uses a fast, zero-dependency jailed Python POSIX emulator ideal for CI, quick iteration, and cross-platform development; however, sophisticated models attempting `python3` scripts or low-level POSIX utilities may notice the minimal shell. Use `--backend qemu` for full Linux kernel, real Python/coreutils, hardware RTC, and zero-leak isolation.
+3. **`local` vs. `qemu` Sandbox Fidelity**: The default `local` backend uses a fast, zero-dependency jailed Python/POSIX emulator (including a time-locked, proxy-routed `python3` shim) ideal for CI, quick iteration, and cross-platform development; however, sophisticated models probing kernel interfaces or obscure coreutils may still notice differences from a full OS. Use `--backend qemu` for full Linux kernel, real Python/coreutils, hardware RTC, and zero-leak isolation.
 4. **Statistical Variance**: Single-run anecdotes overfit to sampling randomness. Use `truman bench --repeats 3` (or higher) with a matched control group before drawing behavioral conclusions about any model.
 
 ---
