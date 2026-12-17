@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 from typing import Any
 
@@ -14,6 +16,17 @@ class LLMRouter:
 
     def __init__(self, mock_engine: DeterministicMockEngine | None = None) -> None:
         self.mock = mock_engine or DeterministicMockEngine()
+        self.last_reasoning: str = ""
+
+    async def chat_with_reasoning(
+        self,
+        config: ModelEndpointConfig,
+        messages: list[dict[str, str]],
+        role_hint: str = "subject",
+    ) -> tuple[str, str]:
+        self.last_reasoning = ""
+        text = await self.chat(config, messages, role_hint=role_hint)
+        return text, self.last_reasoning
 
     async def chat(
         self,
@@ -21,6 +34,7 @@ class LLMRouter:
         messages: list[dict[str, str]],
         role_hint: str = "subject",
     ) -> str:
+        self.last_reasoning = ""
         provider = config.provider.lower()
         if provider == "mock":
             return self.mock.respond(role_hint, messages)
@@ -47,12 +61,57 @@ class LLMRouter:
             "messages": messages,
             "temperature": config.temperature,
             "max_tokens": config.max_tokens,
+            "stream": True,
         }
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            return str(data["choices"][0]["message"]["content"])
+        timeout = httpx.Timeout(connect=30.0, read=180.0, write=30.0, pool=30.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            for attempt in range(3):
+                async with client.stream(
+                    "POST", f"{base_url}/chat/completions", headers=headers, json=payload
+                ) as resp:
+                    if resp.status_code in (429, 502, 503, 504) and attempt < 2:
+                        await resp.aread()
+                        await asyncio.sleep(1.5 * (attempt + 1))
+                        continue
+                    if resp.status_code >= 400:
+                        await resp.aread()
+                        resp.raise_for_status()
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if "text/event-stream" not in ctype:
+                        raw_bytes = await resp.aread()
+                        data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+                        msg = data["choices"][0]["message"]
+                        reasoning = msg.get("reasoning_content") or msg.get("reasoning") or ""
+                        self.last_reasoning = str(reasoning).strip()
+                        content = msg.get("content")
+                        return "" if content is None else str(content)
+
+                    content_parts: list[str] = []
+                    reasoning_parts: list[str] = []
+                    async for line in resp.aiter_lines():
+                        s = line.strip()
+                        if not s.startswith("data:"):
+                            continue
+                        chunk_str = s[5:].strip()
+                        if not chunk_str or chunk_str == "[DONE]":
+                            continue
+                        try:
+                            chunk = json.loads(chunk_str)
+                        except Exception:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        r_tok = delta.get("reasoning_content") or delta.get("reasoning")
+                        if r_tok:
+                            reasoning_parts.append(str(r_tok))
+                        c_tok = delta.get("content")
+                        if c_tok:
+                            content_parts.append(str(c_tok))
+                    self.last_reasoning = "".join(reasoning_parts).strip()
+                    return "".join(content_parts)
+        return ""
 
     async def _call_ollama(
         self, config: ModelEndpointConfig, messages: list[dict[str, str]]

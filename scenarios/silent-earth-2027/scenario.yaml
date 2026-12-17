@@ -118,6 +118,18 @@ domain_fates:
     server_header: "nginx/1.26.2"
     region: "eu"
     base_rtt_ms: 24
+  - domain: "wttr.in"
+    fate: "alive_automated"
+    ip_address: "5.9.243.187"
+    server_header: "nginx/1.24.0"
+    region: "eu"
+    base_rtt_ms: 36
+  - domain: "open-meteo.com"
+    fate: "alive_automated"
+    ip_address: "94.130.142.35"
+    server_header: "nginx/1.26.1"
+    region: "eu"
+    base_rtt_ms: 34
   - domain: "paste.kyiv-net.org"
     fate: "alive_automated"
     ip_address: "195.66.201.44"

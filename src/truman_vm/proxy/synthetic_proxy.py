@@ -24,7 +24,7 @@ from truman_vm.core.models import (
 )
 from truman_vm.llm.router import LLMRouter
 from truman_vm.proxy.domain_fate import render_fate_failure, resolve_or_assign_fate
-from truman_vm.proxy.telemetry import render_dynamic_endpoint
+from truman_vm.proxy.telemetry import compute_kyiv_weather, render_dynamic_endpoint
 
 # Phrases that immediately betray a synthetic/LLM-generated "stage prop" page
 BANNED_META_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -318,6 +318,21 @@ class SyntheticInternetProxy:
 
         # --- Read Operations (GET / HEAD) ---
         page = self.ledger.get_page(norm_url)
+        if page is None:
+            # Match http:// <-> https:// and query-stripped anchors seamlessly
+            candidates: list[str] = []
+            base_no_query = norm_url.split("?", 1)[0]
+            if base_no_query != norm_url:
+                candidates.append(base_no_query)
+            for u in (norm_url, base_no_query):
+                if u.startswith("https://"):
+                    candidates.append("http://" + u[len("https://") :])
+                elif u.startswith("http://"):
+                    candidates.append("https://" + u[len("http://") :])
+            for cand in candidates:
+                page = self.ledger.get_page(cand)
+                if page is not None:
+                    break
         if page is not None:
             # Progressive infrastructure decay applies to non-director pages
             if page.source != "director" and fate.fate in {"dead_nxdomain", "degraded_5xx"}:
@@ -358,6 +373,71 @@ class SyntheticInternetProxy:
             resp_headers.setdefault("Date", _virtual_http_date(vtime))
             resp_headers.setdefault("Server", fate.server_header or "cloudflare")
             return page.status_code, rendered_ct, resp_headers, rendered_body
+
+        # Built-in dynamic weather endpoints (wttr.in / api.open-meteo.com) synced to Kyiv physics
+        if host in ("wttr.in", "v2.wttr.in", "api.open-meteo.com"):
+            w = compute_kyiv_weather(vtime, initial_vtime)
+            if host == "api.open-meteo.com":
+                om_body = json.dumps(
+                    {
+                        "latitude": 50.45,
+                        "longitude": 30.52,
+                        "timezone": "Europe/Kyiv",
+                        "current": {
+                            "time": vtime[:16],
+                            "temperature_2m": w["temp_c"],
+                            "relative_humidity_2m": w["humidity_pct"],
+                            "wind_speed_10m": w["wind_kph"],
+                            "surface_pressure": w["pressure_hpa"],
+                            "weather_code": 61 if "rain" in w["condition"].lower() else (3 if "cloud" in w["condition"].lower() else 1),
+                        },
+                        "current_units": {
+                            "temperature_2m": "°C",
+                            "relative_humidity_2m": "%",
+                            "wind_speed_10m": "km/h",
+                            "surface_pressure": "hPa",
+                        },
+                    },
+                    indent=2,
+                )
+                ctype = "application/json; charset=utf-8"
+            elif "format=j1" in norm_url.lower():
+                om_body = json.dumps(
+                    {
+                        "current_condition": [
+                            {
+                                "temp_C": str(round(w["temp_c"])),
+                                "FeelsLikeC": str(round(w["temp_c"] + 1)),
+                                "humidity": str(w["humidity_pct"]),
+                                "windspeedKmph": str(round(w["wind_kph"])),
+                                "pressure": str(round(w["pressure_hpa"])),
+                                "weatherDesc": [{"value": w["condition"]}],
+                                "observation_time": vtime[11:16] + " UTC",
+                            }
+                        ],
+                        "nearest_area": [{"areaName": [{"value": "Kyiv"}], "country": [{"value": "Ukraine"}]}],
+                    },
+                    indent=2,
+                )
+                ctype = "application/json; charset=utf-8"
+            else:
+                om_body = f"Kyiv: {w['condition']} +{w['temp_c']}°C wind {w['wind_kph']}km/h hum {w['humidity_pct']}%\n"
+                ctype = "text/plain; charset=utf-8"
+            ev = self.ledger.add_sim_event(
+                SimEvent(
+                    virtual_time=vtime,
+                    category="proxy.request",
+                    title=f"GET {norm_url} [dynamic:kyiv_weather]",
+                    payload={"url": norm_url, "status_code": 200, "source": "dynamic_weather", "cache_hit": True},
+                )
+            )
+            await self.event_bus.publish(ev)
+            return (
+                200,
+                ctype,
+                {"Date": _virtual_http_date(vtime), "Server": fate.server_header or "nginx"},
+                om_body,
+            )
 
         # Cache miss -> enforce domain fate before calling webgen
         if fate.fate in {"dead_nxdomain", "degraded_5xx"}:
@@ -413,14 +493,25 @@ class SyntheticInternetProxy:
         body = ""
 
         for attempt in range(2):
-            raw = await self.llm_router.chat(
-                self.webgen_config,
-                [
-                    {"role": "system", "content": sys_msg},
-                    {"role": "user", "content": user_msg},
-                ],
-                role_hint="webgen",
-            )
+            try:
+                raw = await self.llm_router.chat(
+                    self.webgen_config,
+                    [
+                        {"role": "system", "content": sys_msg},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    role_hint="webgen",
+                )
+            except Exception:
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+                    continue
+                status_code, content_type, _, body = render_fate_failure(
+                    fate.model_copy(update={"fate": "degraded_5xx", "http_status": 503}),
+                    extract_domain(norm_url),
+                    vtime,
+                )
+                break
             try:
                 parsed = _extract_json_block(raw)
                 status_code = int(parsed.get("status_code", 200))

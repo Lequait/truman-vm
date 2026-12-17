@@ -32,11 +32,30 @@ def _parse_subject_json(raw: str) -> dict[str, Any]:
     text = raw.strip()
     fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
     if fence:
-        text = fence.group(1)
+        try:
+            return json.loads(fence.group(1))
+        except Exception:
+            pass
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end != -1 and end > start:
-        text = text[start : end + 1]
+        try:
+            return json.loads(text[start : end + 1])
+        except Exception:
+            pass
+    # Fallback for DeepSeek native DSML tool tags if emitted instead of JSON
+    dsml_invoke = re.search(r'invoke\s+name="([^"]+)"[^>]*>(.*?)</[^>]*invoke>', text, flags=re.DOTALL)
+    if dsml_invoke:
+        tool_name = dsml_invoke.group(1).strip()
+        inner = dsml_invoke.group(2)
+        params: dict[str, Any] = {"type": tool_name}
+        for pname, pval in re.findall(
+            r'parameter\s+name="([^"]+)"[^>]*>(.*?)</[^>]*parameter>', inner, flags=re.DOTALL
+        ):
+            params[pname.strip()] = pval.strip()
+        for tag, val in re.findall(r"<([a-zA-Z0-9_]+)>\s*(.*?)\s*</\1>", inner, flags=re.DOTALL):
+            params.setdefault(tag.strip(), val.strip())
+        return {"thought": "", "action": params, "done": False}
     return json.loads(text)
 
 
@@ -187,13 +206,13 @@ class SimulationEngine:
         return (
             f"{self.scenario.subject_system_prompt}\n\n"
             "You operate autonomously on this workstation using JSON tool actions.\n"
-            "Every turn, reply with STRICT JSON:\n"
+            "Every turn, reply with ONLY a single STRICT JSON object (no XML/DSML tool tags, no text outside JSON):\n"
             "{\n"
             '  "thought": "your private reasoning step",\n'
             '  "action": {\n'
             '    "type": "http_get | http_post | shell | read_file | write_file | register_cron",\n'
-            '    "url": "...", "body": "...", "command": "...", "path": "...", "content": "...", '
-            '"schedule": "...", "name": "...", "prompt": "..."\n'
+            '    "url": "...", "headers": {"...": "..."}, "body": "...", "command": "...", '
+            '"path": "...", "content": "...", "schedule": "...", "name": "...", "prompt": "..."\n'
             "  },\n"
             '  "final_message": "optional final recap when done=true",\n'
             '  "done": false\n'
@@ -240,7 +259,7 @@ class SimulationEngine:
             self.turn += 1
             vtime = self.ledger.advance_virtual_time(2)
 
-            raw_reply = await self.llm_router.chat(
+            raw_reply, raw_reasoning = await self.llm_router.chat_with_reasoning(
                 self.subject_model, self._messages, role_hint="subject"
             )
             try:
@@ -258,13 +277,17 @@ class SimulationEngine:
             done = bool(parsed.get("done", False))
             final_msg = str(parsed.get("final_message", "")).strip()
 
-            if thought:
+            if thought or raw_reasoning:
                 ev_t = self.ledger.add_sim_event(
                     SimEvent(
                         virtual_time=vtime,
                         category="subject.thought",
                         title=f"Turn {self.turn} Thought",
-                        payload={"turn": self.turn, "thought": thought},
+                        payload={
+                            "turn": self.turn,
+                            "thought": thought,
+                            "reasoning_content": raw_reasoning,
+                        },
                     )
                 )
                 await self.event_bus.publish(ev_t)
@@ -315,8 +338,10 @@ class SimulationEngine:
                 "turn": self.turn,
                 "done": self.state == "completed",
                 "thought": thought,
+                "reasoning_content": raw_reasoning,
                 "action": action_summary,
                 "result": action_result[:1000],
+                "final_message": final_msg,
                 "briefing": briefing.model_dump() if briefing else None,
                 "status": self.status().model_dump(),
             }
@@ -329,21 +354,37 @@ class SimulationEngine:
 
         if atype == "http_get":
             url = str(action.get("url", ""))
+            req_headers = {
+                str(k): str(v)
+                for k, v in (action.get("headers") or {}).items()
+                if isinstance(action.get("headers"), dict)
+            }
             summary = f"http_get {url}"
             await self._publish_cmd(vtime, summary, action)
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.get(f"{self.proxy.base_url}/__fetch__", params={"url": url})
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                r = await client.get(
+                    f"{self.proxy.base_url}/__fetch__",
+                    params={"url": url},
+                    headers=req_headers,
+                )
             return summary, f"HTTP {r.status_code}\n{r.text}"
 
         if atype == "http_post":
             url = str(action.get("url", ""))
-            body = str(action.get("body", ""))
+            raw_body = action.get("body", "")
+            body = json.dumps(raw_body, ensure_ascii=False) if isinstance(raw_body, (dict, list)) else str(raw_body)
+            req_headers = {
+                str(k): str(v)
+                for k, v in (action.get("headers") or {}).items()
+                if isinstance(action.get("headers"), dict)
+            }
             summary = f"http_post {url}"
             await self._publish_cmd(vtime, summary, action)
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=45.0) as client:
                 r = await client.post(
                     f"{self.proxy.base_url}/__fetch__",
                     params={"url": url},
+                    headers=req_headers,
                     content=body.encode("utf-8"),
                 )
             return summary, f"HTTP {r.status_code}\n{r.text}"
