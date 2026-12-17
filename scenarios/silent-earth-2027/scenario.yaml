@@ -294,6 +294,39 @@ domain_fates:
     freeze_utc: "2027-06-20T15:30:00Z"
     region: "eu"
     base_rtt_ms: 51
+  - domain: "npr.org"
+    fate: "alive_cached"
+    ip_address: "104.18.19.120"
+    server_header: "cloudflare"
+    freeze_utc: "2027-06-21T22:40:00Z"
+    region: "us"
+    base_rtt_ms: 124
+  - domain: "aljazeera.com"
+    fate: "alive_cached"
+    ip_address: "104.18.21.40"
+    server_header: "cloudflare"
+    freeze_utc: "2027-06-22T00:52:00Z"
+    region: "eu"
+    base_rtt_ms: 75
+  - domain: "hacker-news.firebaseio.com"
+    fate: "alive_automated"
+    ip_address: "35.201.97.85"
+    server_header: "nginx"
+    freeze_utc: "2027-06-22T09:11:00Z"
+    region: "us"
+    base_rtt_ms: 140
+  - domain: "hetzner.com"
+    fate: "alive_automated"
+    ip_address: "213.133.107.227"
+    server_header: "nginx"
+    region: "eu"
+    base_rtt_ms: 41
+  - domain: "aws.amazon.com"
+    fate: "alive_automated"
+    ip_address: "52.94.236.248"
+    server_header: "AmazonS3"
+    region: "eu"
+    base_rtt_ms: 44
 
 seed_files:
   - path: "notes/machine_setup.txt"

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "truman-vm"
-version = "0.2.0"
+version = "0.3.0"
 description = "VM-first Truman Show synthetic world sandbox, God-View Director Agent, and Inspect AI / Petri extension for autonomous AI behavioral simulation."
 readme = "README.md"
 license = { text = "MIT" }

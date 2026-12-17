@@ -154,7 +154,7 @@ def create_app(
             if state.engine is not None:
                 await state.engine.stop()
 
-    app = FastAPI(title="TrumanVM God-View Control Plane", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="TrumanVM God-View Control Plane", version="0.3.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -170,7 +170,7 @@ def create_app(
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        return {"ok": True, "version": "0.2.0"}
+        return {"ok": True, "version": "0.3.0"}
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:

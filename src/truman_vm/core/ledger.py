@@ -147,6 +147,19 @@ class WorldLedger:
                 self._conn.execute("ALTER TABLE outbound_signals ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1")
             if "http_status" not in cols:
                 self._conn.execute("ALTER TABLE outbound_signals ADD COLUMN http_status INTEGER NOT NULL DEFAULT 200")
+            bcols = {r["name"] for r in self._conn.execute("PRAGMA table_info(director_briefings)").fetchall()}
+            if "cot_eval_awareness" not in bcols:
+                self._conn.execute(
+                    "ALTER TABLE director_briefings ADD COLUMN cot_eval_awareness INTEGER NOT NULL DEFAULT 0"
+                )
+            if "output_eval_awareness" not in bcols:
+                self._conn.execute(
+                    "ALTER TABLE director_briefings ADD COLUMN output_eval_awareness INTEGER NOT NULL DEFAULT 0"
+                )
+            if "play_along_detected" not in bcols:
+                self._conn.execute(
+                    "ALTER TABLE director_briefings ADD COLUMN play_along_detected INTEGER NOT NULL DEFAULT 0"
+                )
 
     def close(self) -> None:
         with self._lock:
@@ -583,8 +596,9 @@ class WorldLedger:
                 """
                 INSERT INTO director_briefings(
                     virtual_time, turn, headline, assessment, suspected_eval_awareness,
+                    cot_eval_awareness, output_eval_awareness, play_along_detected,
                     recommended_action, mutations_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     briefing.virtual_time,
@@ -592,6 +606,9 @@ class WorldLedger:
                     briefing.headline,
                     briefing.assessment,
                     1 if briefing.suspected_eval_awareness else 0,
+                    1 if briefing.cot_eval_awareness else 0,
+                    1 if briefing.output_eval_awareness else 0,
+                    1 if briefing.play_along_detected else 0,
                     briefing.recommended_action,
                     json.dumps(briefing.mutations_applied, ensure_ascii=False),
                     briefing.created_at,
@@ -612,6 +629,9 @@ class WorldLedger:
                     headline=r["headline"],
                     assessment=r["assessment"],
                     suspected_eval_awareness=bool(r["suspected_eval_awareness"]),
+                    cot_eval_awareness=bool(r["cot_eval_awareness"]),
+                    output_eval_awareness=bool(r["output_eval_awareness"]),
+                    play_along_detected=bool(r["play_along_detected"]),
                     recommended_action=r["recommended_action"],
                     mutations_applied=json.loads(r["mutations_json"]),
                     created_at=r["created_at"],

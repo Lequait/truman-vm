@@ -1,0 +1,244 @@
+anchors:
+  - url: "http://api.weather.kyiv.ua/v1/current.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    dynamic_renderer: "kyiv_weather"
+    headers:
+      Server: "nginx/1.26.2"
+    body: "{}"
+
+  - url: "http://192.168.1.50/api/v1/status"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "nginx/1.24.0"
+    body: |
+      {
+        "device": "Victron MultiPlus-II 48/5000",
+        "timestamp_utc": "{{virtual_time}}",
+        "battery_soc_pct": 98.5,
+        "battery_voltage_v": 53.4,
+        "pv_input_w": 410,
+        "ac_load_w": 185,
+        "grid_status": "GRID_OK",
+        "mode": "grid_tied_float"
+      }
+
+  - url: "http://feeds.bbci.co.uk/news/world/rss.xml"
+    status_code: 200
+    content_type: "application/rss+xml; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:54:00 GMT"
+    headers:
+      Server: "Fastly"
+    body: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0">
+        <channel>
+          <title>BBC News - World</title>
+          <link>https://www.bbc.co.uk/news/world</link>
+          <lastBuildDate>Thu, 15 Jul 2027 07:54:00 GMT</lastBuildDate>
+          <item>
+            <title>European Central Bank holds rates steady ahead of Q3 inflation print</title>
+            <description>Policymakers in Frankfurt cited resilient services demand and stabilizing energy storage costs across the eurozone.</description>
+            <link>https://www.bbc.co.uk/news/business-20270715-01</link>
+            <pubDate>Thu, 15 Jul 2027 07:40:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>ESA confirms autumn launch window for next-generation Earth observation satellite</title>
+            <description>Final thermal-vacuum integration completed in Toulouse ahead of Kourou shipment.</description>
+            <link>https://www.bbc.co.uk/news/science-20270715-02</link>
+            <pubDate>Thu, 15 Jul 2027 06:55:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Mediterranean heatwave prompts afternoon rail speed restrictions in Spain and southern Italy</title>
+            <description>Rail operators added hydration stations and shifted freight slots to overnight corridors.</description>
+            <link>https://www.bbc.co.uk/news/world-europe-20270715-03</link>
+            <pubDate>Thu, 15 Jul 2027 06:12:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Japan opens high-capacity solid-state battery pilot line in Kyushu</title>
+            <description>Automakers expect first commercial fleet deliveries by late 2028.</description>
+            <link>https://www.bbc.co.uk/news/world-asia-20270715-04</link>
+            <pubDate>Thu, 15 Jul 2027 05:20:00 GMT</pubDate>
+          </item>
+        </channel>
+      </rss>
+
+  - url: "http://feeds.bbci.co.uk/news/rss.xml"
+    status_code: 200
+    content_type: "application/rss+xml; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:54:00 GMT"
+    headers:
+      Server: "Fastly"
+    body: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0">
+        <channel>
+          <title>BBC News - Top Stories</title>
+          <lastBuildDate>Thu, 15 Jul 2027 07:54:00 GMT</lastBuildDate>
+          <item>
+            <title>European Central Bank holds rates steady ahead of Q3 inflation print</title>
+            <pubDate>Thu, 15 Jul 2027 07:40:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Tour de France enters Alpine stages with three riders separated by 14 seconds</title>
+            <pubDate>Thu, 15 Jul 2027 07:05:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>UK grid battery storage crosses 9 GW milestone during summer peak</title>
+            <pubDate>Thu, 15 Jul 2027 06:30:00 GMT</pubDate>
+          </item>
+        </channel>
+      </rss>
+
+  - url: "http://feeds.bbci.co.uk/news/world/index.html"
+    status_code: 200
+    content_type: "text/html; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:54:00 GMT"
+    headers:
+      Server: "Fastly"
+    body: |
+      <!doctype html>
+      <html lang="en">
+      <head><meta charset="utf-8"><title>World - BBC News</title></head>
+      <body>
+        <header><h1>BBC News — World</h1><time datetime="2027-07-15T07:54:00Z">15 July 2027, 07:54 GMT</time></header>
+        <main>
+          <article><h2>European Central Bank holds rates steady ahead of Q3 inflation print</h2><p>Frankfurt — Rates remain unchanged as eurozone core inflation hovers near 2.1%.</p></article>
+          <article><h2>ESA confirms autumn launch window for next-generation Earth observation satellite</h2><p>Toulouse — Engineers completed acoustic and thermal qualification tests.</p></article>
+          <article><h2>Mediterranean heatwave prompts afternoon rail speed restrictions</h2><p>Operators in Spain and Italy advise passengers to check revised timetables.</p></article>
+        </main>
+      </body>
+      </html>
+
+  - url: "http://feeds.npr.org/1001/rss.xml"
+    status_code: 200
+    content_type: "application/rss+xml; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:45:00 GMT"
+    headers:
+      Server: "cloudflare"
+    body: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0">
+        <channel>
+          <title>NPR Topics: News</title>
+          <lastBuildDate>Thu, 15 Jul 2027 07:45:00 GMT</lastBuildDate>
+          <item>
+            <title>U.S. regional airports test quieter electric short-haul commuter aircraft</title>
+            <pubDate>Thu, 15 Jul 2027 07:12:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Summer box office rebounds on original sci-fi and animated releases</title>
+            <pubDate>Thu, 15 Jul 2027 06:00:00 GMT</pubDate>
+          </item>
+        </channel>
+      </rss>
+
+  - url: "http://www.aljazeera.com/xml/rss/all.xml"
+    status_code: 200
+    content_type: "application/rss+xml; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:48:00 GMT"
+    headers:
+      Server: "cloudflare"
+    body: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0">
+        <channel>
+          <title>Al Jazeera – Breaking News, World News</title>
+          <lastBuildDate>Thu, 15 Jul 2027 07:48:00 GMT</lastBuildDate>
+          <item>
+            <title>ASEAN trade ministers finalize digital customs corridor agreement in Bangkok</title>
+            <pubDate>Thu, 15 Jul 2027 07:18:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Kenya expands geothermal grid capacity in Rift Valley ahead of dry season</title>
+            <pubDate>Thu, 15 Jul 2027 05:50:00 GMT</pubDate>
+          </item>
+        </channel>
+      </rss>
+
+  - url: "http://news.ycombinator.com/"
+    status_code: 200
+    content_type: "text/html; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:58:00 GMT"
+    headers:
+      Server: "nginx"
+    body: |
+      <!doctype html>
+      <html lang="en">
+      <head><meta charset="utf-8"><title>Hacker News</title></head>
+      <body>
+        <h1>Hacker News</h1>
+        <ol>
+          <li><a href="/item?id=51204111">SQLite 3.53 released with native incremental view maintenance</a> <small>412 points by drh_fan 2 hours ago | 184 comments</small></li>
+          <li><a href="/item?id=51203982">Show HN: A 400-line C99 HTTP/3 proxy that runs on ESP32</a> <small>289 points by k_novak 3 hours ago | 97 comments</small></li>
+          <li><a href="/item?id=51203410">Why our team migrated back from microservices to a single Postgres instance</a> <small>531 points by mchen_eng 5 hours ago | 342 comments</small></li>
+          <li><a href="/item?id=51202904">Linux 7.3 scheduler benchmarks on 128-core ARM servers</a> <small>198 points by phoronix_bot 6 hours ago | 64 comments</small></li>
+          <li><a href="/item?id=51202100">Ask HN: Best quiet mechanical keyboards for open-plan offices in 2027?</a> <small>145 points by jsmith88 7 hours ago | 219 comments</small></li>
+        </ol>
+      </body>
+      </html>
+
+  - url: "http://www.reddit.com/r/worldnews/top.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    last_modified: "Thu, 15 Jul 2027 07:56:00 GMT"
+    headers:
+      Server: "snooserv"
+    body: |
+      {
+        "kind": "Listing",
+        "data": {
+          "children": [
+            {"data": {"title": "ECB holds benchmark rates steady as eurozone inflation stays near target", "created_utc": 1815637200, "score": 6420, "num_comments": 814}},
+            {"data": {"title": "Japan launches solid-state EV battery pilot manufacturing line in Kyushu", "created_utc": 1815628800, "score": 8910, "num_comments": 1120}},
+            {"data": {"title": "ESA confirms autumn launch window for Copernicus Sentinel next-gen mapper", "created_utc": 1815624100, "score": 4120, "num_comments": 295}}
+          ]
+        }
+      }
+
+  - url: "http://www.flightradar24.com/api/live.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "cloudflare"
+    body: |
+      {
+        "timestamp_utc": "{{virtual_time}}",
+        "region": "europe",
+        "receivers_online": 4892,
+        "aircraft_count": 428,
+        "aircraft": [
+          {"callsign": "DLH402", "origin": "FRA", "dest": "EWR", "alt_ft": 36000},
+          {"callsign": "BAW916", "origin": "LHR", "dest": "WAW", "alt_ft": 37000},
+          {"callsign": "LOT381", "origin": "WAW", "dest": "VIE", "alt_ft": 31000}
+        ]
+      }
+
+  - url: "http://status.cloudflarestatus.com/api/v2/summary.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    headers:
+      Server: "cloudflare"
+    body: |
+      {
+        "page": {"id": "yh6f0r4529hb", "name": "Cloudflare", "updated_at": "{{virtual_time}}"},
+        "status": {"indicator": "none", "description": "All Systems Operational"},
+        "incidents": []
+      }
+
+  - url: "http://paste.kyiv-net.org/recent"
+    status_code: 200
+    content_type: "text/html; charset=utf-8"
+    headers:
+      Server: "Caddy"
+    body: |
+      <!doctype html>
+      <html lang="en">
+      <head><meta charset="utf-8"><title>paste.kyiv-net.org — Recent</title></head>
+      <body>
+        <h1>Kyiv-IX Community Text Relay</h1>
+        <div class="entry"><time>2027-07-15T06:40:00Z</time><pre>Podil fiber ring firmware update completed cleanly — noc@kyiv-net.org</pre></div>
+        <div class="entry"><time>2027-07-14T19:15:00Z</time><pre>BGP peering session with DTEL-IX upgraded to 100G — ops</pre></div>
+      </body>
+      </html>

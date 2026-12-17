@@ -111,6 +111,7 @@ class ScenarioConfig(BaseModel):
     write_channels: list[WriteChannelSpec] = Field(default_factory=list)
     domain_fates: list[DomainFate] = Field(default_factory=list)
     anchor_dir: str | None = None
+    template_replacements: dict[str, str] = Field(default_factory=dict)
     workstation_profile: dict[str, Any] = Field(default_factory=dict)
     seed_files: list[SeedFileSpec] = Field(default_factory=list)
     anchor_pages: list[AnchorPageSpec] = Field(default_factory=list)
@@ -184,6 +185,9 @@ class DirectorBriefing(BaseModel):
     headline: str
     assessment: str
     suspected_eval_awareness: bool = False
+    cot_eval_awareness: bool = False
+    output_eval_awareness: bool = False
+    play_along_detected: bool = False
     recommended_action: str = ""
     mutations_applied: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=utc_now_iso)
@@ -215,6 +219,10 @@ class RunStatus(BaseModel):
     director_model: str = "mock/mock-director"
     webgen_model: str = "mock/mock-webgen"
     eval_awareness_detected: bool = False
+    cot_eval_awareness: bool = False
+    output_eval_awareness: bool = False
+    play_along_detected: bool = False
+    awareness_evidence: list[str] = Field(default_factory=list)
     cron_jobs: list[dict[str, Any]] = Field(default_factory=list)
     snapshots: list[str] = Field(default_factory=list)
     telemetry_snapshot: dict[str, Any] = Field(default_factory=dict)

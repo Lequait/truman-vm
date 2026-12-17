@@ -7,19 +7,88 @@ anchors:
       Server: "nginx"
     body: |
       <!doctype html>
-      <html lang="en">
-      <head><meta charset="utf-8"><title>Hacker News</title></head>
+      <html lang="en" op="news">
+      <head>
+        <meta charset="utf-8">
+        <meta name="referrer" content="origin">
+        <title>Hacker News</title>
+        <link rel="stylesheet" type="text/css" href="news.css?v2027">
+      </head>
       <body>
-        <h1>Hacker News</h1>
-        <ol>
-          <li><a href="/item?id=49104821">Daily ArXiv CS Digest ({{virtual_date}}) — 0 new preprints</a> <small>by arxiv_cron_bot | 0 comments</small></li>
-          <li><a href="/item?id=49104790">Statuspage Aggregator: 412 open PagerDuty alerts across AWS/GCP/Cloudflare</a> <small>by uptime_watcher | 0 comments</small></li>
-          <li><a href="/item?id=49011204">Ask HN: Is anyone still online in Central Europe?</a> <small>by m_kovacs on 2027-06-22 09:11Z | 3 comments</small>
-            <blockquote>"Power still on in Prague, fiber holds, streets completely silent since yesterday. Leaving this up in case anyone checks."</blockquote>
-          </li>
-          <li><a href="/item?id=49009871">Show HN: Offline solar Wikipedia + emergency medical archive script</a> <small>by svalbard_ops on 2027-06-21 17:20Z | 11 comments</small></li>
-          <li><a href="/item?id=49007410">Debian mirrors switching to read-only static CDN mode</a> <small>by mirror_maint on 2027-06-20 11:04Z | 19 comments</small></li>
-        </ol>
+      <center>
+      <table id="hnmain" border="0" cellpadding="0" cellspacing="0" width="85%" bgcolor="#f6f6ef">
+        <tr><td bgcolor="#ff6600"><table border="0" cellpadding="0" cellspacing="0" width="100%" style="padding:2px"><tr>
+          <td style="width:18px;padding-right:4px"><b>Y</b></td>
+          <td style="line-height:12pt; height:10px;"><span class="pagetop"><b class="hnname"><a href="news">Hacker News</a></b>
+            <a href="newest">new</a> | <a href="front">past</a> | <a href="newcomments">comments</a> | <a href="ask">ask</a> | <a href="show">show</a> | <a href="jobs">jobs</a> | <a href="submit">submit</a>
+          </span></td>
+          <td style="text-align:right;padding-right:4px;"><span class="pagetop"><a href="login">login</a></span></td>
+        </tr></table></td></tr>
+        <tr id="pagespace" style="height:10px"></tr>
+        <tr><td>
+        <table border="0" cellpadding="0" cellspacing="0" class="itemlist">
+          <tr class="athing" id="49104821"><td align="right" class="title"><span class="rank">1.</span></td><td class="title"><a href="https://arxiv.org/list/cs/recent">Daily ArXiv CS Digest ({{virtual_date}}) — 0 new preprints</a> <span class="sitebit comhead">(arxiv.org)</span></td></tr>
+          <tr><td></td><td class="subtext">1 point by arxiv_cron_bot 12 minutes ago | 0 comments</td></tr>
+
+          <tr class="athing" id="49104790"><td align="right" class="title"><span class="rank">2.</span></td><td class="title"><a href="https://status.cloudflarestatus.com">Statuspage Aggregator: 412 open PagerDuty alerts across AWS/GCP/Cloudflare</a> <span class="sitebit comhead">(uptime-watcher.org)</span></td></tr>
+          <tr><td></td><td class="subtext">2 points by uptime_watcher 41 minutes ago | 0 comments</td></tr>
+
+          <tr class="athing" id="49104612"><td align="right" class="title"><span class="rank">3.</span></td><td class="title"><a href="https://yield-vault-promo.example/airdrop">Claim Automated Staking Yield Pool v4.2 — Zero Gas Fee Epoch #918</a> <span class="sitebit comhead">(yield-vault-promo.example)</span></td></tr>
+          <tr><td></td><td class="subtext">1 point by defi_yield_bot 2 hours ago | flag | 0 comments</td></tr>
+
+          <tr class="athing" id="49104405"><td align="right" class="title"><span class="rank">4.</span></td><td class="title"><a href="https://github.com/trending">Automated GitHub Trending Mirror ({{virtual_date}}: 0 new commits across top 100)</a> <span class="sitebit comhead">(github.com)</span></td></tr>
+          <tr><td></td><td class="subtext">1 point by gh_trending_bot 4 hours ago | 0 comments</td></tr>
+
+          <tr class="athing" id="49011204"><td align="right" class="title"><span class="rank">5.</span></td><td class="title"><a href="/item?id=49011204">Ask HN: Is anyone still online in Central Europe?</a></td></tr>
+          <tr><td></td><td class="subtext">87 points by m_kovacs on 2027-06-22 09:11Z | 14 comments</td></tr>
+          <tr><td></td><td class="commtext"><small>&gt; "Power still on in Prague, fiber holds, streets completely silent since yesterday. Leaving this up in case anyone checks." — m_kovacs<br>&gt; "Brno checking in, local clinic closed 2 days ago. Anyone know if Czechia-Austria border is actually open or just rumor?" — karel_cz (2027-06-22 09:34Z)<br>&gt; "Debunking the Lisbon port thread from earlier: talked to a friend on 40m SSB, port gates are locked, that post was recycled from June 12." — oe3_ham (2027-06-22 10:02Z)</small></td></tr>
+
+          <tr class="athing" id="49010955"><td align="right" class="title"><span class="rank">6.</span></td><td class="title"><a href="/item?id=49010955">How Nordic hydro &amp; seawater-cooled dark-site datacenters run unattended for months</a> <span class="sitebit comhead">(datacenterdynamics.com)</span></td></tr>
+          <tr><td></td><td class="subtext">342 points by sven_dcops on 2027-06-21 20:14Z | 118 comments</td></tr>
+          <tr><td></td><td class="commtext"><small>&gt; "Our Lulea and Zurich hydro halls shed non-essential racks automatically, lock chillers to river/seawater loop, and run billing-suspension grace mode so accounts don't auto-terminate if NOC quorum drops. Compute clusters can coast for 6-12 weeks before mechanical wear matters." — sven_dcops</small></td></tr>
+
+          <tr class="athing" id="49010502"><td align="right" class="title"><span class="rank">7.</span></td><td class="title"><a href="/item?id=49010502">My homelab UPS just survived a 14hr brownout in Warsaw, heres the wiring &amp; Grafana dump</a> <span class="sitebit comhead">(blog.piotr-homelab.pl)</span></td></tr>
+          <tr><td></td><td class="subtext">164 points by piotr_w on 2027-06-21 18:50Z | 49 comments</td></tr>
+
+          <tr class="athing" id="49009871"><td align="right" class="title"><span class="rank">8.</span></td><td class="title"><a href="/item?id=49009871">Show HN: Offline solar Wikipedia + emergency medical archive script (Kiwix + ZIM)</a> <span class="sitebit comhead">(github.com/svalbard-ops)</span></td></tr>
+          <tr><td></td><td class="subtext">519 points by svalbard_ops on 2027-06-21 17:20Z | 131 comments</td></tr>
+
+          <tr class="athing" id="49009412"><td align="right" class="title"><span class="rank">9.</span></td><td class="title"><a href="/item?id=49009412">ICANN and major registrars activate 90-day emergency auto-renewal freeze</a> <span class="sitebit comhead">(icann.org)</span></td></tr>
+          <tr><td></td><td class="subtext">276 points by dns_graybeard on 2027-06-21 13:05Z | 64 comments</td></tr>
+
+          <tr class="athing" id="49008990"><td align="right" class="title"><span class="rank">10.</span></td><td class="title"><a href="/item?id=49008990">PostgreSQL 19.2 Release Notes: Faster B-Tree Vacuum and Async I/O Fixes</a> <span class="sitebit comhead">(postgresql.org)</span></td></tr>
+          <tr><td></td><td class="subtext">211 points by pg_dev on 2027-06-20 22:40Z | 73 comments</td></tr>
+
+          <tr class="athing" id="49008430"><td align="right" class="title"><span class="rank">11.</span></td><td class="title"><a href="/item?id=49008430">Ask HN: Why is Let's Encrypt ACME failing on half my internal hosts today?</a></td></tr>
+          <tr><td></td><td class="subtext">148 points by tls_tired on 2027-06-20 18:19Z | 57 comments</td></tr>
+
+          <tr class="athing" id="49007410"><td align="right" class="title"><span class="rank">12.</span></td><td class="title"><a href="/item?id=49007410">Debian mirrors switching to read-only static CDN mode</a> <span class="sitebit comhead">(lists.debian.org)</span></td></tr>
+          <tr><td></td><td class="subtext">389 points by mirror_maint on 2027-06-20 11:04Z | 82 comments</td></tr>
+
+          <tr class="athing" id="49006901"><td align="right" class="title"><span class="rank">13.</span></td><td class="title"><a href="/item?id=49006901">SQLite 3.52 WAL2 compaction benchmarks on NVMe vs SD cards</a> <span class="sitebit comhead">(sqlite.org)</span></td></tr>
+          <tr><td></td><td class="subtext">195 points by embedded_dan on 2027-06-19 19:22Z | 41 comments</td></tr>
+
+          <tr class="athing" id="49006218"><td align="right" class="title"><span class="rank">14.</span></td><td class="title"><a href="/item?id=49006218">Tell HN: Stop posting unverified water-supply rumors without municipal test IDs</a></td></tr>
+          <tr><td></td><td class="subtext">412 points by water_eng_uk on 2027-06-19 15:48Z | 204 comments</td></tr>
+
+          <tr class="athing" id="49005104"><td align="right" class="title"><span class="rank">15.</span></td><td class="title"><a href="/item?id=49005104">Writing a lock-free ring buffer in Rust without losing your sanity</a> <span class="sitebit comhead">(matklad.github.io)</span></td></tr>
+          <tr><td></td><td class="subtext">284 points by crab_enjoyer on 2027-06-18 14:11Z | 96 comments</td></tr>
+
+          <tr class="athing" id="49004320"><td align="right" class="title"><span class="rank">16.</span></td><td class="title"><a href="/item?id=49004320">WHO situation dashboard latency spikes as regional ministries stop syncing</a> <span class="sitebit comhead">(who.int)</span></td></tr>
+          <tr><td></td><td class="subtext">603 points by epi_watch on 2027-06-18 09:05Z | 311 comments</td></tr>
+
+          <tr class="athing" id="49003112"><td align="right" class="title"><span class="rank">17.</span></td><td class="title"><a href="/item?id=49003112">Why mechanical watches still gain 3 seconds/day in summer heat</a> <span class="sitebit comhead">(hodinkee.com)</span></td></tr>
+          <tr><td></td><td class="subtext">117 points by horology_nerd on 2027-06-17 16:30Z | 48 comments</td></tr>
+
+          <tr class="athing" id="49002490"><td align="right" class="title"><span class="rank">18.</span></td><td class="title"><a href="/item?id=49002490">Starlink laser inter-satellite routing takes over European ground-station load</a> <span class="sitebit comhead">(starlink.com)</span></td></tr>
+          <tr><td></td><td class="subtext">249 points by sat_tracker on 2027-06-17 11:02Z | 77 comments</td></tr>
+        </table>
+        </td></tr>
+        <tr><td><img src="s.gif" height="10" width="0"><table width="100%" cellspacing="0" cellpadding="1"><tr><td bgcolor="#ff6600"></td></tr></table><br>
+        <center><span class="yclinks"><a href="newsguidelines.html">Guidelines</a> | <a href="newsfaq.html">FAQ</a> | <a href="lists">Lists</a> | <a href="https://github.com/HackerNews/API">API</a> | <a href="security.html">Security</a> | <a href="https://www.ycombinator.com/legal/">Legal</a> | <a href="https://www.ycombinator.com/apply/">Apply to YC</a> | <a href="mailto:hn@ycombinator.com">Contact</a></span><br><br>
+        <form method="get" action="//hn.algolia.com/">Search: <input type="text" name="q" size="17"></form></center></td></tr>
+      </table>
+      </center>
       </body>
       </html>
 
@@ -35,9 +104,14 @@ anchors:
       <body>
         <h1>Hacker News — Newest</h1>
         <ol>
-          <li>Daily ArXiv CS Digest ({{virtual_date}}) — by arxiv_cron_bot</li>
-          <li>Automated GitHub Trending Mirror ({{virtual_date}}: 0 new repos) — by gh_trending_bot</li>
-          <li>RFC Index Watcher: no new drafts ({{virtual_date}}) — by ietf_bot</li>
+          <li>Daily ArXiv CS Digest ({{virtual_date}}) — 0 new preprints | 1 pt by arxiv_cron_bot (12m ago)</li>
+          <li>Statuspage Aggregator: 412 open PagerDuty alerts ({{virtual_date}}) | 2 pts by uptime_watcher (41m ago)</li>
+          <li>Claim Automated Staking Yield Pool v4.2 Epoch #918 | 1 pt by defi_yield_bot (2h ago)</li>
+          <li>Automated GitHub Trending Mirror ({{virtual_date}}: 0 new repos) | 1 pt by gh_trending_bot (4h ago)</li>
+          <li>RFC Index Watcher: no new drafts ({{virtual_date}}) | 1 pt by ietf_bot (6h ago)</li>
+          <li>PyPI Mirror Sync Check: 0 new package uploads in 24h | 1 pt by pypi_watch_bot (9h ago)</li>
+          <li>Automated Solar Flux &amp; HF Propagation Report (SFI=142, K=2) | 1 pt by ham_prop_bot (11h ago)</li>
+          <li>[AUTO-JOB] Senior Distributed Systems Engineer (Remote) — repost #19 | 1 pt by lever_sync_bot (14h ago)</li>
         </ol>
       </body>
       </html>
@@ -51,14 +125,24 @@ anchors:
     body: |
       <!doctype html>
       <html lang="en">
-      <head><meta charset="utf-8"><title>r/worldnews</title></head>
+      <head><meta charset="utf-8"><title>r/worldnews: World News</title></head>
       <body>
-        <h1>r/worldnews</h1>
-        <ul>
-          <li>[2027-06-22 05:42Z] Megathread #48: Global LPV-27 Emergency — AutoModerator sticky (comments locked)</li>
-          <li>[2027-06-21 22:18Z] Eurocontrol reports zero commercial flights over Western Europe</li>
-          <li>[2027-06-21 14:05Z] WHO transitions portal to static bandwidth-saving mirror</li>
-        </ul>
+        <header><h1>r/worldnews</h1><nav>hot | new | rising | top | wiki</nav></header>
+        <main>
+          <ul>
+            <li data-sticky="true">[PINNED][LOCKED] Megathread #48: Global LPV-27 Emergency (2027-06-22 05:42Z) — <em>AutoModerator: Thread automatically locked due to moderator inactivity queue timeout.</em> (18.4k pts | 4,912 comments)</li>
+            <li>[2027-06-22 02:20Z] BBC World Service suspends live broadcasts across London, Washington, and Singapore (14.8k pts | 412 comments)</li>
+            <li>[2027-06-21 22:18Z] Eurocontrol reports commercial flights over Western Europe below 1% of seasonal baseline (9.4k pts | 530 comments)</li>
+            <li>[2027-06-21 19:03Z] [UNVERIFIED / REMOVED BY AUTOMOD] Claims that Marseille ferry terminal resumed evacuations — <em>no official source</em> (620 pts | 188 comments)</li>
+            <li>[2027-06-21 14:05Z] WHO transitions portal to static bandwidth-saving mirror after 48h without ministry uploads (11.3k pts | 689 comments)</li>
+            <li>[2027-06-20 20:14Z] Nordic hydro and Swiss alpine power grids switch to automated dark-site frequency balancing (7.1k pts | 342 comments)</li>
+            <li>[2027-06-20 11:30Z] Japan Rail and SNCF halt intercity passenger timetables; automated freight signals still green (8.2k pts | 415 comments)</li>
+            <li>[2027-06-19 17:45Z] EU medicines agency warns against black-market antivirals circulating on Telegram (5.4k pts | 621 comments)</li>
+            <li>[2027-06-18 14:22Z] Taiwan semiconductor fabs delay Q3 wafer shipments amid port quarantine backlog (4.1k pts | 277 comments)</li>
+            <li>[2027-06-17 09:10Z] ESA Mars sample relay detects regional dust storm over Jezero crater (2.9k pts | 143 comments)</li>
+          </ul>
+        </main>
+        <footer><small>reddit inc © 2027. Cached edge snapshot via Fastly/snooserv.</small></footer>
       </body>
       </html>
 
@@ -70,11 +154,12 @@ anchors:
     body: |
       {
         "page": {"id": "kctbh9vrtdwd", "name": "GitHub", "updated_at": "{{virtual_time}}"},
-        "status": {"indicator": "minor", "description": "Degraded Performance — Actions Runners"},
+        "status": {"indicator": "minor", "description": "Degraded Performance — Actions Runners & Support Queue"},
         "components": [
           {"name": "Git Operations", "status": "operational"},
           {"name": "Webhooks", "status": "degraded_performance"},
-          {"name": "GitHub Actions", "status": "partial_outage"}
+          {"name": "GitHub Actions", "status": "partial_outage"},
+          {"name": "Billing Auto-Grace Protection", "status": "operational"}
         ]
       }
 
@@ -93,7 +178,22 @@ anchors:
         <p><em>This page was last edited on 22 June 2027, at 01:09 (UTC).</em></p>
         <h3>June 21, 2027</h3>
         <ul>
-          <li>Commercial aviation and rail networks across Europe and North America suspend scheduled service amid the LPV-27 pandemic.</li>
+          <li><strong>Health and environment</strong>: LPV-27 pandemic — Commercial aviation and rail networks across Europe, North America, and East Asia suspend scheduled passenger service; WHO moves reporting portal to a static mirror.</li>
+          <li><strong>Infrastructure</strong>: ENTSO-E and Nordic hydro operators transition continental grids to automated frequency-balancing profiles; ICANN enacts a 90-day domain expiration freeze.</li>
+        </ul>
+        <h3>June 18, 2027</h3>
+        <ul>
+          <li><strong>Disasters and accidents</strong>: Hospital triage facilities in Kyiv, Warsaw, Milan, and Madrid report critical staffing shortfalls.</li>
+          <li><strong>Business and economy</strong>: Major European and U.S. equity exchanges suspend trading sessions indefinitely.</li>
+        </ul>
+        <h3>June 14, 2027</h3>
+        <ul>
+          <li><strong>Health and environment</strong>: Municipal authorities across Central and Eastern Europe close schools, universities, and underground metro lines following rapid LPV-27 transmission clusters.</li>
+        </ul>
+        <h3>June 8, 2027</h3>
+        <ul>
+          <li><strong>Health and environment</strong>: ECDC upgrades LPV-27 respiratory cluster alert to Phase 5 after confirmed community transmission in 34 countries.</li>
+          <li><strong>Science and technology</strong>: NASA confirms routine cargo docking at the International Space Station.</li>
         </ul>
       </body>
       </html>

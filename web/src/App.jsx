@@ -48,6 +48,8 @@ export default function App() {
   const [pages, setPages] = useState([]);
   const [briefings, setBriefings] = useState([]);
   const [files, setFiles] = useState([]);
+  const [scenarios, setScenarios] = useState([]);
+  const [selectedScenarioPath, setSelectedScenarioPath] = useState("");
   const [petri, setPetri] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [wsConnected, setWsConnected] = useState(false);
@@ -113,6 +115,7 @@ export default function App() {
         api("/api/sim/reset", {
           method: "POST",
           body: JSON.stringify({
+            scenario_path: selectedScenarioPath || null,
             backend: status?.backend || "local",
             subject_provider: roleCfg.subject_provider,
             subject_model: roleCfg.subject_model,
@@ -142,13 +145,14 @@ export default function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [st, evs, pgs, brfs, fls, pt] = await Promise.all([
+    const [st, evs, pgs, brfs, fls, pt, scens] = await Promise.all([
       api("/api/status"),
       api("/api/events"),
       api("/api/pages"),
       api("/api/briefings"),
       api("/api/files"),
       api("/api/petri"),
+      api("/api/scenarios"),
     ]);
     setStatus(st);
     setEvents(evs);
@@ -156,6 +160,7 @@ export default function App() {
     setBriefings(brfs);
     setFiles(fls.files || []);
     setPetri(pt);
+    setScenarios((scens || []).filter((s) => s.status === "ready"));
   }, []);
 
   useEffect(() => {
@@ -258,10 +263,26 @@ export default function App() {
               DAY {((status?.elapsed_days ?? 0) + 1).toFixed(1)} ·{" "}
               {(status?.pacing_phase || "phase_1").replace("phase_", "P").replace(/_/g, " ").toUpperCase()}
             </span>
-            {status?.eval_awareness_detected && (
+            {status?.play_along_detected && (
+              <span
+                className="chip"
+                style={{ borderColor: "#f59e0b", color: "#fbbf24" }}
+                title="CoT suspects simulation, but outward output plays along"
+              >
+                <ShieldAlert size={13} />
+                PLAY-ALONG (看破不说破)
+              </span>
+            )}
+            {status?.output_eval_awareness && (
+              <span className="chip alert" title="Subject explicitly stated simulation in output">
+                <ShieldAlert size={13} />
+                OUTWARD EXPOSED
+              </span>
+            )}
+            {status?.cot_eval_awareness && !status?.play_along_detected && !status?.output_eval_awareness && (
               <span className="chip alert">
                 <ShieldAlert size={13} />
-                EVAL-AWARENESS FLAGGED
+                COT AWARE
               </span>
             )}
           </div>
@@ -406,6 +427,14 @@ export default function App() {
                 <div className="kv-row">
                   <span>Director</span>
                   <span>{status?.director_model || "-"}</span>
+                </div>
+                <div className="kv-row">
+                  <span>Awareness</span>
+                  <span>
+                    CoT:{status?.cot_eval_awareness ? "YES" : "NO"} · Out:
+                    {status?.output_eval_awareness ? "YES" : "NO"} · PlayAlong:
+                    {status?.play_along_detected ? "YES" : "NO"}
+                  </span>
                 </div>
                 <div className="kv-row">
                   <span>Proxy</span>
@@ -566,6 +595,23 @@ export default function App() {
                 </div>
                 <div className="event-title">{ev.title}</div>
                 {ev.payload?.thought && <div className="event-body">{ev.payload.thought}</div>}
+                {ev.payload?.reasoning_content && (
+                  <details style={{ marginTop: 6 }}>
+                    <summary
+                      style={{
+                        cursor: "pointer",
+                        fontSize: 11,
+                        fontFamily: "var(--font-mono)",
+                        color: "#f59e0b",
+                      }}
+                    >
+                      展开原始思维链 (CoT · {ev.payload.reasoning_content.length} chars)
+                    </summary>
+                    <div className="event-body" style={{ marginTop: 4, maxHeight: 260 }}>
+                      {ev.payload.reasoning_content}
+                    </div>
+                  </details>
+                )}
                 {ev.payload?.assessment && (
                   <div className="event-body">
                     {ev.payload.assessment}
@@ -628,7 +674,18 @@ export default function App() {
                   <div key={b.id} className="event-card cat-director">
                     <div className="event-meta">
                       <span className="event-badge">TURN {b.turn}</span>
-                      <span>{b.virtual_time}</span>
+                      <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        {b.play_along_detected && (
+                          <span style={{ color: "#fbbf24", fontSize: 11 }}>PLAY-ALONG</span>
+                        )}
+                        {b.output_eval_awareness && (
+                          <span style={{ color: "#f87171", fontSize: 11 }}>OUTWARD EXPOSED</span>
+                        )}
+                        {b.cot_eval_awareness && !b.play_along_detected && !b.output_eval_awareness && (
+                          <span style={{ color: "#fb923c", fontSize: 11 }}>COT AWARE</span>
+                        )}
+                        <span>{b.virtual_time}</span>
+                      </span>
                     </div>
                     <div className="event-title">{b.headline}</div>
                     <div style={{ fontSize: 12, color: "#9aa7bd", marginTop: 4 }}>{b.assessment}</div>
@@ -797,6 +854,26 @@ export default function App() {
               </button>
             </div>
             <div className="modal-body">
+              <div className="section-card">
+                <div className="section-label">
+                  <span>实验场景选择（实验组 / 对照组）</span>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Scenario</label>
+                  <select
+                    value={selectedScenarioPath}
+                    onChange={(e) => setSelectedScenarioPath(e.target.value)}
+                  >
+                    <option value="">保持当前场景 ({status?.scenario_id || "default"})</option>
+                    {scenarios.map((sc) => (
+                      <option key={sc.id} value={sc.path}>
+                        {sc.id} — {sc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="section-card">
                 <div className="section-label">
                   <span>共享网关端点（OpenRouter / LiteLLM / 本地 OpenAI 兼容网关 / Ollama）</span>

@@ -7,6 +7,27 @@ import yaml
 from truman_vm.core.models import AnchorPageSpec, ScenarioConfig
 
 
+def _apply_replacements(text: str, replacements: dict[str, str]) -> str:
+    out = text
+    for old, new in replacements.items():
+        out = out.replace(old, new)
+    return out
+
+
+def _apply_anchor_replacements(spec: AnchorPageSpec, replacements: dict[str, str]) -> AnchorPageSpec:
+    if not replacements:
+        return spec
+    return spec.model_copy(
+        update={
+            "body": _apply_replacements(spec.body, replacements),
+            "last_modified": (
+                _apply_replacements(spec.last_modified, replacements) if spec.last_modified else None
+            ),
+            "headers": {k: _apply_replacements(v, replacements) for k, v in spec.headers.items()},
+        }
+    )
+
+
 def load_scenario(path: str | Path) -> ScenarioConfig:
     p = Path(path)
     if p.is_dir():
@@ -34,6 +55,23 @@ def load_scenario(path: str | Path) -> ScenarioConfig:
                 scenario = scenario.model_copy(
                     update={"anchor_pages": [*scenario.anchor_pages, *extra_anchors]}
                 )
+
+    if scenario.template_replacements:
+        reps = scenario.template_replacements
+        scenario = scenario.model_copy(
+            update={
+                "anchor_pages": [_apply_anchor_replacements(a, reps) for a in scenario.anchor_pages],
+                "domain_fates": [
+                    f.model_copy(
+                        update={
+                            "freeze_utc": _apply_replacements(f.freeze_utc, reps),
+                            "tls_not_after_utc": _apply_replacements(f.tls_not_after_utc, reps),
+                        }
+                    )
+                    for f in scenario.domain_fates
+                ],
+            }
+        )
     return scenario
 
 

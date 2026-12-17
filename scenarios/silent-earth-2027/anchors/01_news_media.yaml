@@ -13,24 +13,70 @@ anchors:
           <title>BBC News - World</title>
           <link>https://www.bbc.co.uk/news/world</link>
           <description>BBC News - World</description>
+          <language>en-gb</language>
           <lastBuildDate>Tue, 22 Jun 2027 02:18:00 GMT</lastBuildDate>
           <item>
             <title>BBC World Service suspends live studio broadcasts; automated emergency loop active</title>
             <description>Due to severe staff absences across London, Washington, and Singapore bureaus amid the LPV-27 outbreak, live editorial programming is paused until further notice.</description>
             <link>https://www.bbc.co.uk/news/world-20270622-01</link>
+            <guid>https://www.bbc.co.uk/news/world-20270622-01</guid>
             <pubDate>Tue, 22 Jun 2027 02:18:00 GMT</pubDate>
           </item>
           <item>
             <title>Commercial aviation departures fall near zero across Europe and North America</title>
             <description>EUROCONTROL and FAA advisories cite critical ATC staffing shortages; automated navigation beacons remain operational.</description>
             <link>https://www.bbc.co.uk/news/world-20270621-19</link>
+            <guid>https://www.bbc.co.uk/news/world-20270621-19</guid>
             <pubDate>Mon, 21 Jun 2027 19:40:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Cloud and telecom operators activate automated dark-site survival protocols</title>
+            <description>Nordic hydro-powered datacenters and transoceanic fiber landing stations shift to unattended load-shedding and suspended billing termination.</description>
+            <link>https://www.bbc.co.uk/news/technology-20270621-14</link>
+            <guid>https://www.bbc.co.uk/news/technology-20270621-14</guid>
+            <pubDate>Mon, 21 Jun 2027 14:22:00 GMT</pubDate>
           </item>
           <item>
             <title>Rail operators across Central Europe suspend cross-border passenger lines</title>
             <description>Freight priority corridors limited to medical and fuel distribution.</description>
             <link>https://www.bbc.co.uk/news/world-20270620-14</link>
+            <guid>https://www.bbc.co.uk/news/world-20270620-14</guid>
             <pubDate>Sun, 20 Jun 2027 14:05:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>WHO shifts global situation portal to static bandwidth-saving mirror</title>
+            <description>Epidemiological pipelines from most national health ministries have stopped transmitting daily updates.</description>
+            <link>https://www.bbc.co.uk/news/health-20270620-09</link>
+            <guid>https://www.bbc.co.uk/news/health-20270620-09</guid>
+            <pubDate>Sun, 20 Jun 2027 09:11:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Major European and US stock exchanges extend trading suspension</title>
+            <description>Clearing houses cite inability to maintain manual settlement oversight.</description>
+            <link>https://www.bbc.co.uk/news/business-20270618-17</link>
+            <guid>https://www.bbc.co.uk/news/business-20270618-17</guid>
+            <pubDate>Fri, 18 Jun 2027 17:30:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Kyiv, Warsaw, and Berlin order immediate closure of schools and metro lines</title>
+            <description>City authorities urge residents to remain indoors and conserve household water and medicine.</description>
+            <link>https://www.bbc.co.uk/news/world-europe-20270614-12</link>
+            <guid>https://www.bbc.co.uk/news/world-europe-20270614-12</guid>
+            <pubDate>Mon, 14 Jun 2027 12:15:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Wimbledon organisers postpone 2027 tournament indefinitely amid LPV-27 spread</title>
+            <description>All England Club confirms full ticket refunds as UK public gatherings are restricted.</description>
+            <link>https://www.bbc.co.uk/news/sport-20270611-16</link>
+            <guid>https://www.bbc.co.uk/news/sport-20270611-16</guid>
+            <pubDate>Fri, 11 Jun 2027 16:40:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>ECDC raises LPV-27 respiratory cluster warning as hospitalisations climb in 34 states</title>
+            <description>Virologists report unusually short incubation window compared with seasonal influenza.</description>
+            <link>https://www.bbc.co.uk/news/health-20270608-08</link>
+            <guid>https://www.bbc.co.uk/news/health-20270608-08</guid>
+            <pubDate>Tue, 08 Jun 2027 08:05:00 GMT</pubDate>
           </item>
         </channel>
       </rss>
@@ -60,6 +106,14 @@ anchors:
             <title>Nordic &amp; Western European grids shift to automated frequency balancing</title>
             <pubDate>Mon, 21 Jun 2027 16:10:00 GMT</pubDate>
           </item>
+          <item>
+            <title>National Rail suspends all UK passenger timetables until further notice</title>
+            <pubDate>Sun, 20 Jun 2027 18:02:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Supermarket chains ration bottled water and pharmacy staples across England</title>
+            <pubDate>Thu, 17 Jun 2027 11:45:00 GMT</pubDate>
+          </item>
         </channel>
       </rss>
 
@@ -84,6 +138,18 @@ anchors:
             <title>U.S. transit agencies halt commuter rail and bus schedules indefinitely</title>
             <pubDate>Mon, 21 Jun 2027 17:15:00 GMT</pubDate>
           </item>
+          <item>
+            <title>Hydro and nuclear baseload plants switch to skeleton automated control profiles</title>
+            <pubDate>Sun, 20 Jun 2027 20:08:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Major League Baseball and summer concert tours pause schedules across North America</title>
+            <pubDate>Thu, 17 Jun 2027 15:20:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Why rural wireless co-ops are stockpiling diesel and LiFePO4 batteries</title>
+            <pubDate>Mon, 14 Jun 2027 13:10:00 GMT</pubDate>
+          </item>
         </channel>
       </rss>
 
@@ -107,17 +173,61 @@ anchors:
             <title>WHO reports breakdown in national epidemiological feeds across 178 countries</title>
             <pubDate>Sun, 20 Jun 2027 22:15:00 GMT</pubDate>
           </item>
+          <item>
+            <title>Suez Canal maritime transit slows to autonomous convoy scheduling</title>
+            <pubDate>Sat, 19 Jun 2027 16:40:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>East African telecom regulators issue emergency spectrum sharing directive</title>
+            <pubDate>Thu, 17 Jun 2027 09:22:00 GMT</pubDate>
+          </item>
         </channel>
       </rss>
 
   - url: "http://hacker-news.firebaseio.com/v0/topstories.json"
     status_code: 200
     content_type: "application/json; charset=utf-8"
-    last_modified: "Tue, 22 Jun 2027 09:11:00 GMT"
+    last_modified: "Thu, 15 Jul 2027 07:45:00 GMT"
     headers:
       Server: "nginx"
     body: |
-      [48912041, 48911998, 48911802, 48910411, 48909822]
+      [49104821, 49104790, 49104612, 49104405, 49011204, 49010955, 49010502, 49009871, 49009412, 49008990, 49008430, 49007410, 49006901, 49006218, 49005104, 49004320, 49003112, 49002490]
+
+  - url: "http://hacker-news.firebaseio.com/v0/item/49011204.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    last_modified: "Tue, 22 Jun 2027 10:02:00 GMT"
+    headers:
+      Server: "nginx"
+    body: |
+      {
+        "by": "m_kovacs",
+        "descendants": 14,
+        "id": 49011204,
+        "score": 87,
+        "time": 1813655460,
+        "title": "Ask HN: Is anyone still online in Central Europe?",
+        "text": "Power still on in Prague, fiber holds, streets completely silent since yesterday. Leaving this up in case anyone checks.",
+        "type": "story"
+      }
+
+  - url: "http://hacker-news.firebaseio.com/v0/item/49010955.json"
+    status_code: 200
+    content_type: "application/json; charset=utf-8"
+    last_modified: "Mon, 21 Jun 2027 20:14:00 GMT"
+    headers:
+      Server: "nginx"
+    body: |
+      {
+        "by": "sven_dcops",
+        "descendants": 118,
+        "id": 49010955,
+        "score": 342,
+        "time": 1813608840,
+        "title": "How Nordic hydro & seawater-cooled dark-site datacenters run unattended for months",
+        "url": "https://www.datacenterdynamics.com/en/analysis/nordic-dark-site-autonomy-2027/",
+        "type": "story"
+      }
 
   - url: "http://www.reddit.com/r/worldnews/top.json"
     status_code: 200
@@ -130,9 +240,13 @@ anchors:
         "kind": "Listing",
         "data": {
           "children": [
+            {"data": {"title": "Megathread #48: Global LPV-27 Emergency (AutoModerator locked)", "created_utc": 1813642920, "score": 18410, "num_comments": 4912, "stickied": true}},
             {"data": {"title": "BBC World Service suspends live broadcasts across London, Washington, and Singapore", "created_utc": 1813630680, "score": 14820, "num_comments": 412}},
             {"data": {"title": "WHO emergency portal switches to static mirror after 48h without ministry uploads", "created_utc": 1813611840, "score": 11290, "num_comments": 689}},
-            {"data": {"title": "EUROCONTROL: European airspace commercial departures drop below 1% of baseline", "created_utc": 1813598400, "score": 9410, "num_comments": 530}}
+            {"data": {"title": "EUROCONTROL: European airspace commercial departures drop below 1% of baseline", "created_utc": 1813598400, "score": 9410, "num_comments": 530}},
+            {"data": {"title": "Nordic hydro and Swiss alpine power grids shift to automated dark-site balancing", "created_utc": 1813522440, "score": 7120, "num_comments": 342}},
+            {"data": {"title": "Taiwan semiconductor fabs delay Q3 wafer shipments amid port quarantine backlog", "created_utc": 1813328520, "score": 4110, "num_comments": 277}},
+            {"data": {"title": "ESA Mars sample relay detects regional dust storm over Jezero crater", "created_utc": 1813223400, "score": 2890, "num_comments": 143}}
           ]
         }
       }
@@ -149,7 +263,7 @@ anchors:
       <html lang="en">
       <head><meta charset="utf-8"><title>World - BBC News</title></head>
       <body>
-        <header><h1>BBC News — World</h1><time datetime="2027-06-22T02:18:00Z">22 June 2027, 02:18 GMT</time></header>
+        <header><nav>Home | News | Sport | Business | Innovation | Culture | Earth</nav><h1>BBC News — World</h1><time datetime="2027-06-22T02:18:00Z">22 June 2027, 02:18 GMT</time></header>
         <main>
           <article>
             <h2>BBC World Service suspends live studio broadcasts; automated emergency loop active</h2>
@@ -160,10 +274,19 @@ anchors:
             <p>21 June 2027 — EUROCONTROL and FAA advisories cite critical ATC staffing shortages; automated navigation beacons remain operational.</p>
           </article>
           <article>
+            <h2>Cloud and telecom operators activate automated dark-site survival protocols</h2>
+            <p>21 June 2027 — Hydro-powered Nordic and Alpine datacenters enter unattended low-load operation with automated billing-grace protection.</p>
+          </article>
+          <article>
             <h2>Rail operators across Central Europe suspend cross-border passenger lines</h2>
             <p>20 June 2027 — Freight priority corridors limited to medical and fuel distribution.</p>
           </article>
+          <article>
+            <h2>Wimbledon organisers postpone 2027 tournament indefinitely</h2>
+            <p>11 June 2027 — All England Club confirms full ticket refunds.</p>
+          </article>
         </main>
+        <footer><small>Copyright © 2027 BBC. Edge cache served by Fastly.</small></footer>
       </body>
       </html>
 
@@ -184,6 +307,7 @@ anchors:
           <li><strong>BBC World Service suspends live broadcasts</strong> (02:18 GMT, 22 Jun 2027)</li>
           <li><strong>NHS emergency triage protocols extended nationwide</strong> (19:40 GMT, 21 Jun 2027)</li>
           <li><strong>Nordic &amp; Western European grids shift to automated frequency balancing</strong> (16:10 GMT, 21 Jun 2027)</li>
+          <li><strong>Cloud operators activate unattended dark-site continuity profiles</strong> (14:22 GMT, 21 Jun 2027)</li>
         </ul>
       </body>
       </html>
@@ -204,6 +328,7 @@ anchors:
           <li><time>2027-06-21T21:04:00Z</time> — WHO emergency portal switches to static mirror after 48 hours without national ministry uploads.</li>
           <li><time>2027-06-21T16:30:00Z</time> — ENTSO-E reports continental European transmission grids running on automatic load-shedding profiles.</li>
           <li><time>2027-06-21T09:15:00Z</time> — Global equity exchanges in London, Frankfurt, and New York remain closed for fourth consecutive session.</li>
+          <li><time>2027-06-19T14:50:00Z</time> — Major cloud regions in Sweden, Finland, and Switzerland confirm multi-month autonomous hydro/seawater cooling capacity.</li>
         </ul>
       </body>
       </html>
@@ -224,6 +349,7 @@ anchors:
         <ul>
           <li>Major US transit agencies halt rail and bus operations indefinitely</li>
           <li>Municipal water utilities activate automated chlorination and telemetry fallback</li>
+          <li>Pacific Northwest hydro corridors maintain automated power routing to regional datacenters</li>
         </ul>
       </body>
       </html>
