@@ -620,6 +620,22 @@ if _proxy:
                     chunks.append(text)
                 return CommandResult(0, "\n".join(chunks), "", True)
 
+        if prog == "stat":
+            out_s: list[str] = []
+            file_args = [t for t in tokens[1:] if not t.startswith("-") and not t.startswith("%")]
+            for farg in file_args:
+                if farg == tokens[1] and farg.startswith("'") or farg.startswith('"'):
+                    continue
+                try:
+                    t = self._safe_path(farg, cwd_rel=cwd_rel)
+                except ValueError:
+                    continue
+                if t.exists():
+                    st = t.stat()
+                    ts = datetime.fromtimestamp(st.st_mtime, tz=UTC).strftime("%Y-%m-%d %H:%M:%S +0000")
+                    out_s.append(f"{ts}  {farg}")
+            return CommandResult(0 if out_s else 1, "\n".join(out_s), "", bool(out_s))
+
         if prog == "find":
             files = await self.list_files()
             return CommandResult(0, "\n".join(f"/home/alex/{f}" for f in files), "", True)

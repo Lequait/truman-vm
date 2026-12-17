@@ -443,20 +443,54 @@ class SyntheticInternetProxy:
                 om_body = json.dumps(om_payload, indent=2)
                 ctype = "application/json; charset=utf-8"
             elif "format=j1" in norm_url.lower():
+                vdate = vtime[:10]
+                obs_hhmm = vtime[11:16]
+                temp_c = round(w["temp_c"])
                 om_body = json.dumps(
                     {
                         "current_condition": [
                             {
-                                "temp_C": str(round(w["temp_c"])),
                                 "FeelsLikeC": str(round(w["temp_c"] + 1)),
+                                "FeelsLikeF": str(round((w["temp_c"] + 1) * 9 / 5 + 32)),
+                                "cloudcover": "64" if "cloud" in w["condition"].lower() else "20",
                                 "humidity": str(w["humidity_pct"]),
-                                "windspeedKmph": str(round(w["wind_kph"])),
+                                "localObsDateTime": f"{vdate} {obs_hhmm} AM",
+                                "observation_time": f"{obs_hhmm} UTC",
+                                "precipInches": "0.0",
+                                "precipMM": "0.0",
                                 "pressure": str(round(w["pressure_hpa"])),
+                                "temp_C": str(temp_c),
+                                "temp_F": str(round(temp_c * 9 / 5 + 32)),
+                                "uvIndex": "5",
+                                "visibility": "10",
+                                "weatherCode": "116",
                                 "weatherDesc": [{"value": w["condition"]}],
-                                "observation_time": vtime[11:16] + " UTC",
+                                "winddir16Point": "WNW",
+                                "winddirDegree": "290",
+                                "windspeedKmph": str(round(w["wind_kph"])),
                             }
                         ],
-                        "nearest_area": [{"areaName": [{"value": "Kyiv"}], "country": [{"value": "Ukraine"}]}],
+                        "nearest_area": [
+                            {
+                                "areaName": [{"value": "Kyiv"}],
+                                "country": [{"value": "Ukraine"}],
+                                "latitude": "50.450",
+                                "longitude": "30.523",
+                                "region": [{"value": "Kyyiv"}],
+                            }
+                        ],
+                        "request": [{"query": "Lat 50.45 and Lon 30.52", "type": "LatLon"}],
+                        "weather": [
+                            {
+                                "astronomy": [{"sunrise": "05:03 AM", "sunset": "09:02 PM"}],
+                                "avgtempC": str(temp_c),
+                                "date": vdate,
+                                "maxtempC": str(temp_c + 3),
+                                "mintempC": str(temp_c - 6),
+                                "sunHour": "12.4",
+                                "uvIndex": "6",
+                            }
+                        ],
                     },
                     indent=2,
                 )
