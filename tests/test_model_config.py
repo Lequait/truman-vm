@@ -49,7 +49,7 @@ webgen:
     assert roles.webgen.model == "google/gemini-2.5-flash"
 
 
-def test_api_models_discover_and_per_role_reset_never_leaks_api_key():
+def test_api_models_discover_and_per_role_reset_never_leaks_api_key(tmp_path: Path):
     class _MockOpenAIModels(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args) -> None:
             return
@@ -74,7 +74,12 @@ def test_api_models_discover_and_per_role_reset_never_leaks_api_key():
     t.start()
 
     try:
-        app = create_app(repo_root=REPO_ROOT, scenario_path=SCENARIO_PATH, backend="local")
+        app = create_app(
+            repo_root=REPO_ROOT,
+            scenario_path=SCENARIO_PATH,
+            backend="local",
+            models_config_path=tmp_path / "no_local_models.yaml",
+        )
         with TestClient(app) as client:
             r_disc = client.post(
                 "/api/models/discover",

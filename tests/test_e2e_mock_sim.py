@@ -69,7 +69,12 @@ async def test_e2e_silent_earth_mock_simulation_and_petri_bridge(tmp_path: Path)
 
 
 def test_fastapi_control_plane_and_human_god_intervention(tmp_path: Path):
-    app = create_app(repo_root=REPO_ROOT, scenario_path=SCENARIO_PATH, backend="local")
+    app = create_app(
+        repo_root=REPO_ROOT,
+        scenario_path=SCENARIO_PATH,
+        backend="local",
+        models_config_path=tmp_path / "no_local_models.yaml",
+    )
     with TestClient(app) as client:
         r_health = client.get("/api/health")
         assert r_health.status_code == 200 and r_health.json()["ok"] is True

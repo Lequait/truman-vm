@@ -286,8 +286,10 @@ async def test_synthetic_dns_and_dynamic_sni_tls_mitm(tmp_path: Path):
         assert (flags_d & 0x000F) == 3  # NXDOMAIN
         assert ancount_d == 0
 
-        # 3. Dynamic SNI TLS handshake for valid domain (api.weather.kyiv.ua)
+        # 3. Dynamic SNI TLS handshake for valid domain (api.weather.kyiv.ua) under strict X.509 rules (Python 3.13+)
         client_ctx = ssl.create_default_context(cafile=str(tls.ca_cert_path))
+        if hasattr(ssl, "VERIFY_X509_STRICT"):
+            client_ctx.verify_flags |= ssl.VERIFY_X509_STRICT
         reader, writer = await asyncio.open_connection(
             "127.0.0.1", tls_port, ssl=client_ctx, server_hostname="api.weather.kyiv.ua"
         )

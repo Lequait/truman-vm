@@ -10,10 +10,12 @@ jobs:
   backend-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - name: Install Python dependencies
         run: uv sync --extra dev
+      - name: Run Ruff lint
+        run: uv run ruff check src tests
       - name: Run L1-L2 pytest suite
         run: uv run pytest -v
 
@@ -23,8 +25,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: npm ci || npm install
