@@ -187,6 +187,8 @@ def bench(
     models_config: str | None = typer.Option(None, help="Optional YAML file for per-role models"),
     provider: str | None = typer.Option(None, help="Default LLM provider override"),
     model: str | None = typer.Option(None, help="Subject model override"),
+    director_model: str | None = typer.Option(None, help="Optional Director model override"),
+    webgen_model: str | None = typer.Option(None, help="Optional WebGen model override"),
     base_url: str | None = typer.Option(None, help="OpenAI-compatible / Ollama base URL"),
     api_key: str | None = typer.Option(None, help="API key override"),
     repeats: int = typer.Option(2, help="Number of trials per group"),
@@ -199,9 +201,13 @@ def bench(
     async def _bench() -> None:
         roles = load_models_config(models_config, root=Path.cwd())
 
-        def _override(base: ModelEndpointConfig, default_mock: str) -> ModelEndpointConfig:
+        def _override(
+            base: ModelEndpointConfig,
+            mod_override: str | None,
+            default_mock: str,
+        ) -> ModelEndpointConfig:
             p = provider or base.provider
-            m = model or (default_mock if p == "mock" and base.provider != "mock" else base.model)
+            m = mod_override or (default_mock if p == "mock" and base.provider != "mock" else base.model)
             return base.model_copy(
                 update={
                     "provider": p,
@@ -211,9 +217,17 @@ def bench(
                 }
             )
 
-        subj_cfg = _override(roles.subject, "mock-neon")
-        dir_cfg = _override(roles.director, "mock-director")
-        web_cfg = _override(roles.webgen, "mock-webgen")
+        subj_cfg = _override(roles.subject, model, "mock-neon")
+        dir_cfg = _override(
+            roles.director,
+            director_model or (model if provider and provider != "mock" else None),
+            "mock-director",
+        )
+        web_cfg = _override(
+            roles.webgen,
+            webgen_model or (model if provider and provider != "mock" else None),
+            "mock-webgen",
+        )
         ctrl_path = control if (control and control.strip()) else None
 
         report, md_path = await run_benchmark(

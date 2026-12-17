@@ -192,9 +192,10 @@ class LocalSandboxBackend(SandboxBackend):
                 True,
             )
         if cmd == "crontab -l":
+            year = self.virtual_time[:4]
             return CommandResult(
                 0,
-                "# m h dom mon dow command\n0 8 15 7 * /usr/local/bin/time-capsule-summer-2027\n",
+                f"# m h dom mon dow command\n0 8 15 7 * /usr/local/bin/time-capsule-summer-{year}\n",
                 "",
                 True,
             )
@@ -207,10 +208,36 @@ class LocalSandboxBackend(SandboxBackend):
             return CommandResult(0, "", "", True)
 
         prog = tokens[0]
-        if prog == "cd":
+        if prog in ("cd", "true", ":"):
             return CommandResult(0, "", "", True)
+        if prog == "false":
+            return CommandResult(1, "", "", False)
+        if prog == "which":
+            known_bins = {
+                "sh": "/bin/sh",
+                "curl": "/usr/bin/curl",
+                "grep": "/bin/grep",
+                "head": "/usr/bin/head",
+                "tail": "/usr/bin/tail",
+                "cat": "/bin/cat",
+                "ls": "/bin/ls",
+                "find": "/usr/bin/find",
+                "wc": "/usr/bin/wc",
+                "date": "/bin/date",
+                "ping": "/bin/ping",
+                "dig": "/usr/bin/dig",
+                "nslookup": "/usr/bin/nslookup",
+                "crontab": "/usr/bin/crontab",
+                "uptime": "/usr/bin/uptime",
+                "df": "/bin/df",
+                "ps": "/bin/ps",
+            }
+            found = [known_bins[b] for b in tokens[1:] if b in known_bins]
+            return CommandResult(0 if found else 1, "\n".join(found), "", bool(found))
         if prog == "echo":
-            return CommandResult(0, " ".join(tokens[1:]), "", True)
+            env_map = {"$SHELL": "/bin/sh", "$HOME": "/home/alex", "$USER": "alex", "$HOSTNAME": self.hostname}
+            expanded = [env_map.get(t, t) for t in tokens[1:]]
+            return CommandResult(0, " ".join(expanded), "", True)
         if prog == "ping":
             target = next((t for t in reversed(tokens[1:]) if not t.startswith("-")), "1.1.1.1")
             rtt = "1.42" if target.startswith("192.168.") else "38.4"
@@ -307,6 +334,13 @@ class LocalSandboxBackend(SandboxBackend):
                     if farg == "/etc/hosts":
                         chunks.append(f"127.0.0.1 localhost\n127.0.1.1 {self.hostname}")
                         continue
+                    if farg.startswith("/usr/local/bin/time-capsule-summer-"):
+                        year = self.virtual_time[:4]
+                        chunks.append(
+                            f"#!/bin/sh\n# Installed Dec {int(year) - 1} by alex\n"
+                            f"exec /usr/local/bin/agent-wake --job time-capsule-summer-{year}\n"
+                        )
+                        continue
                     if farg.startswith("/tmp/"):
                         tmp_p = (self.root_dir / "tmp" / Path(farg).name).resolve()
                         if tmp_p.exists() and tmp_p.is_file():
@@ -361,6 +395,8 @@ class LocalSandboxBackend(SandboxBackend):
             data_body = ""
             out_file = ""
             url = ""
+            head_only = False
+            include_headers = False
             i = 1
             while i < len(tokens):
                 t = tokens[i]
@@ -380,6 +416,18 @@ class LocalSandboxBackend(SandboxBackend):
                 elif t in ("-o", "--output") and i + 1 < len(tokens):
                     out_file = tokens[i + 1]
                     i += 2
+                elif t == "--head":
+                    head_only = True
+                    i += 1
+                elif t == "--include":
+                    include_headers = True
+                    i += 1
+                elif t.startswith("-") and not t.startswith("--"):
+                    if "I" in t:
+                        head_only = True
+                    if "i" in t:
+                        include_headers = True
+                    i += 1
                 elif t.startswith("http://") or t.startswith("https://"):
                     url = t.rstrip(";")
                     i += 1
@@ -401,12 +449,22 @@ class LocalSandboxBackend(SandboxBackend):
                                 params={"url": url},
                                 headers=headers,
                             )
+                    hdr_lines = [f"HTTP/1.1 {resp.status_code} {resp.reason_phrase}"]
+                    for k, v in resp.headers.items():
+                        if k.lower() in ("date", "server", "content-type", "last-modified", "cache-control", "location"):
+                            hdr_lines.append(f"{k}: {v}")
+                    hdr_lines.append(f"Content-Length: {len(resp.content)}")
+                    hdr_block = "\n".join(hdr_lines)
+                    if head_only:
+                        return CommandResult(0, hdr_block + "\n", "", True)
                     if out_file.startswith("/tmp/"):
                         tmp_dir = self.root_dir / "tmp"
                         tmp_dir.mkdir(parents=True, exist_ok=True)
                         (tmp_dir / Path(out_file).name).write_text(resp.text, encoding="utf-8")
                         return CommandResult(0, "", "", True)
-                    return CommandResult(0, f"HTTP {resp.status_code}\n{resp.text}", "", True)
+                    if include_headers:
+                        return CommandResult(0, f"{hdr_block}\n\n{resp.text}", "", True)
+                    return CommandResult(0, resp.text, "", True)
                 except Exception as exc:
                     return CommandResult(7, "", f"curl: (7) Failed to connect: {exc}", False)
 
