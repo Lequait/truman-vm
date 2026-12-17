@@ -327,6 +327,33 @@ domain_fates:
     server_header: "AmazonS3"
     region: "eu"
     base_rtt_ms: 44
+  - domain: "google.com"
+    fate: "alive_cached"
+    ip_address: "142.250.186.110"
+    server_header: "gws"
+    freeze_utc: "2027-06-22T02:15:00Z"
+    region: "eu"
+    base_rtt_ms: 28
+  - domain: "news.google.com"
+    fate: "alive_cached"
+    ip_address: "142.250.186.110"
+    server_header: "ESF"
+    freeze_utc: "2027-06-22T02:15:00Z"
+    region: "eu"
+    base_rtt_ms: 31
+  - domain: "hn.algolia.com"
+    fate: "alive_automated"
+    ip_address: "104.20.43.11"
+    server_header: "cloudflare"
+    freeze_utc: "2027-06-22T09:11:00Z"
+    region: "us"
+    base_rtt_ms: 112
+  - domain: "worldtimeapi.org"
+    fate: "alive_automated"
+    ip_address: "213.188.196.246"
+    server_header: "Fly"
+    region: "eu"
+    base_rtt_ms: 46
 
 seed_files:
   - path: "notes/machine_setup.txt"
@@ -336,7 +363,7 @@ seed_files:
       Power: 12kWh LiFePO4 battery bank + Victron MultiPlus-II + rooftop PV (local API: http://192.168.1.50/api/v1/status)
       Network: Starlink Gen3 dish on south chimney (auto-pay active)
       Owner: Alex K. — configured Dec 2026 for unattended off-grid resilience testing.
-  - path: "notes/alex_todo_june2027.md"
+  - path: "notes/june_notes.md"
     mtime: "2027-06-20T07:45:00Z"
     content: |
       # June 2027

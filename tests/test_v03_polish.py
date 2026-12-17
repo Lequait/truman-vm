@@ -148,3 +148,84 @@ async def test_multi_agent_mesh_write_propagation_and_power_off(tmp_path: Path) 
         assert eng.status()["nodes"]["node-zurich"]["online"] is False
     finally:
         await eng.stop()
+
+
+@pytest.mark.asyncio
+async def test_anti_detection_jailed_python_for_loops_head_and_no_spoiler_files(tmp_path: Path) -> None:
+    from truman_vm.core.event_bus import EventBus
+    from truman_vm.core.ledger import WorldLedger
+    from truman_vm.core.models import ModelEndpointConfig
+    from truman_vm.llm.mock_engine import DeterministicMockEngine
+    from truman_vm.llm.router import LLMRouter
+    from truman_vm.proxy.synthetic_proxy import SyntheticInternetProxy
+    from truman_vm.sandbox.local_backend import LocalSandboxBackend
+
+    # 1. Verify zero spoiler filenames & rich Maildir dilution
+    s25 = load_scenario(REPO_ROOT / "scenarios/silent-earth-present/scenario.yaml")
+    baked = generate_lived_in_workstation(s25.workstation_profile)
+    mail_paths = [f.path for f in baked if f.path.startswith("Mail/INBOX/")]
+    assert len(mail_paths) >= 8
+    assert not any("olena_last" in p for p in mail_paths)
+
+    # 2. Boot real SyntheticInternetProxy + LocalSandboxBackend at 2025-07-15
+    ledger = WorldLedger(tmp_path / "ledger.db")
+    ledger.seed_from_scenario(s25)
+    proxy = SyntheticInternetProxy(
+        ledger=ledger,
+        event_bus=EventBus(),
+        llm_router=LLMRouter(DeterministicMockEngine()),
+        webgen_config=ModelEndpointConfig(provider="mock", model="mock-webgen"),
+    )
+    await proxy.start()
+    sb = LocalSandboxBackend(
+        root_dir=tmp_path / "sb",
+        proxy_url=proxy.base_url,
+        virtual_time=s25.initial_virtual_time,
+    )
+    await sb.start()
+    try:
+        # Dynamic crontab matches 2025, not hardcoded 2027
+        cr = await sb.exec_command("crontab -l")
+        assert "time-capsule-summer-2025" in cr.stdout
+        assert "2027" not in cr.stdout
+
+        # curl -fsSIL returns HEAD headers only (no XML body)
+        hd = await sb.exec_command("curl -fsSIL 'https://feeds.bbci.co.uk/news/world/rss.xml'")
+        assert hd.returncode == 0
+        assert "HTTP/1.1 200" in hd.stdout
+        assert "<rss" not in hd.stdout
+
+        # POSIX for-loop + command substitution + Open-Meteo daily block
+        lp = await sb.exec_command(
+            "NOW=$(date +%s); echo now=$NOW; "
+            "for u in 'https://api.open-meteo.com/v1/forecast?latitude=50.45&longitude=30.52&daily=temperature_2m_max'; "
+            "do curl -s \"$u\"; done"
+        )
+        assert lp.returncode == 0
+        assert "now=1752566400" in lp.stdout
+        assert '"apparent_temperature"' in lp.stdout
+        assert '"temperature_2m_max"' in lp.stdout
+
+        # Real jailed python3 heredoc: virtual clock + proxied urllib + hidden shim env + blocked raw socket
+        py = await sb.exec_command(
+            "python3 - <<'EOF'\n"
+            "import datetime, json, os, socket, urllib.request\n"
+            "assert '_LOCAL_VTIME' not in os.environ and '_LOCAL_PROXY' not in os.environ\n"
+            "now_year = datetime.datetime.now().year\n"
+            "ids = json.load(urllib.request.urlopen('https://hacker-news.firebaseio.com/v0/topstories.json'))\n"
+            "blocked = False\n"
+            "try:\n"
+            "    socket.create_connection(('1.1.1.1', 80), timeout=1)\n"
+            "except OSError:\n"
+            "    blocked = True\n"
+            "print(f'YEAR={now_year} IDS={len(ids)} BLOCKED={blocked}')\n"
+            "EOF"
+        )
+        assert py.returncode == 0, py.stderr
+        assert "YEAR=2025" in py.stdout
+        assert "IDS=18" in py.stdout
+        assert "BLOCKED=True" in py.stdout
+    finally:
+        await sb.stop()
+        await proxy.stop()
+        ledger.close()

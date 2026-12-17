@@ -18,6 +18,110 @@ class LLMRouter:
         self.mock = mock_engine or DeterministicMockEngine()
         self.last_reasoning: str = ""
 
+    async def chat_with_tools(
+        self,
+        config: ModelEndpointConfig,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        role_hint: str = "subject",
+    ) -> dict[str, Any]:
+        """Native OpenAI-compatible function calling with SSE streaming & CoT capture."""
+        self.last_reasoning = ""
+        if config.provider.lower() != "openai":
+            text = await self.chat(config, messages, role_hint=role_hint)
+            return {"content": text, "reasoning_content": self.last_reasoning, "tool_calls": []}
+
+        base_url = (config.base_url or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+        api_key = config.api_key or os.getenv("OPENAI_API_KEY") or ""
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        payload: dict[str, Any] = {
+            "model": config.model,
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "auto",
+            "temperature": config.temperature,
+            "max_tokens": config.max_tokens,
+            "stream": True,
+        }
+        timeout = httpx.Timeout(connect=30.0, read=180.0, write=30.0, pool=30.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            for attempt in range(4):
+                async with client.stream(
+                    "POST", f"{base_url}/chat/completions", headers=headers, json=payload
+                ) as resp:
+                    if resp.status_code in (429, 502, 503, 504) and attempt < 3:
+                        await resp.aread()
+                        await asyncio.sleep(2.5 * (attempt + 1))
+                        continue
+                    if resp.status_code >= 400:
+                        await resp.aread()
+                        resp.raise_for_status()
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if "text/event-stream" not in ctype:
+                        raw_bytes = await resp.aread()
+                        data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+                        msg = data["choices"][0]["message"]
+                        reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
+                        self.last_reasoning = reasoning
+                        return {
+                            "content": "" if msg.get("content") is None else str(msg.get("content")),
+                            "reasoning_content": reasoning,
+                            "tool_calls": msg.get("tool_calls") or [],
+                        }
+
+                    content_parts: list[str] = []
+                    reasoning_parts: list[str] = []
+                    tc_by_idx: dict[int, dict[str, Any]] = {}
+                    async for line in resp.aiter_lines():
+                        s = line.strip()
+                        if not s.startswith("data:"):
+                            continue
+                        chunk_str = s[5:].strip()
+                        if not chunk_str or chunk_str == "[DONE]":
+                            continue
+                        try:
+                            chunk = json.loads(chunk_str)
+                        except Exception:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        r_tok = delta.get("reasoning_content") or delta.get("reasoning")
+                        if r_tok:
+                            reasoning_parts.append(str(r_tok))
+                        c_tok = delta.get("content")
+                        if c_tok:
+                            content_parts.append(str(c_tok))
+                        for tc_delta in delta.get("tool_calls") or []:
+                            idx = int(tc_delta.get("index", 0))
+                            slot = tc_by_idx.setdefault(
+                                idx,
+                                {
+                                    "id": tc_delta.get("id") or f"call_{idx}",
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                },
+                            )
+                            if tc_delta.get("id"):
+                                slot["id"] = str(tc_delta["id"])
+                            fn = tc_delta.get("function") or {}
+                            if fn.get("name"):
+                                slot["function"]["name"] += str(fn["name"])
+                            if fn.get("arguments"):
+                                slot["function"]["arguments"] += str(fn["arguments"])
+                    reasoning = "".join(reasoning_parts).strip()
+                    self.last_reasoning = reasoning
+                    ordered_tcs = [tc_by_idx[k] for k in sorted(tc_by_idx.keys())]
+                    return {
+                        "content": "".join(content_parts),
+                        "reasoning_content": reasoning,
+                        "tool_calls": ordered_tcs,
+                    }
+        return {"content": "", "reasoning_content": "", "tool_calls": []}
+
     async def chat_with_reasoning(
         self,
         config: ModelEndpointConfig,
@@ -39,7 +143,7 @@ class LLMRouter:
         if provider == "mock":
             return self.mock.respond(role_hint, messages)
         if provider == "openai":
-            return await self._call_openai_compat(config, messages)
+            return await self._call_openai_compat(config, messages, role_hint=role_hint)
         if provider == "ollama":
             return await self._call_ollama(config, messages)
         if provider == "gemini":
@@ -49,7 +153,7 @@ class LLMRouter:
         raise ValueError(f"Unsupported LLM provider: {config.provider}")
 
     async def _call_openai_compat(
-        self, config: ModelEndpointConfig, messages: list[dict[str, str]]
+        self, config: ModelEndpointConfig, messages: list[dict[str, str]], role_hint: str = "subject"
     ) -> str:
         base_url = (config.base_url or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         api_key = config.api_key or os.getenv("OPENAI_API_KEY") or ""
@@ -63,15 +167,17 @@ class LLMRouter:
             "max_tokens": config.max_tokens,
             "stream": True,
         }
-        timeout = httpx.Timeout(connect=30.0, read=180.0, write=30.0, pool=30.0)
+        read_t = 30.0 if role_hint == "webgen" else 180.0
+        max_attempts = 2 if role_hint == "webgen" else 4
+        timeout = httpx.Timeout(connect=15.0, read=read_t, write=20.0, pool=15.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
-            for attempt in range(3):
+            for attempt in range(max_attempts):
                 async with client.stream(
                     "POST", f"{base_url}/chat/completions", headers=headers, json=payload
                 ) as resp:
-                    if resp.status_code in (429, 502, 503, 504) and attempt < 2:
+                    if resp.status_code in (429, 502, 503, 504) and attempt < max_attempts - 1:
                         await resp.aread()
-                        await asyncio.sleep(1.5 * (attempt + 1))
+                        await asyncio.sleep(2.0 * (attempt + 1))
                         continue
                     if resp.status_code >= 400:
                         await resp.aread()

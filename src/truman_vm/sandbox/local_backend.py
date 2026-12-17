@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -63,17 +64,29 @@ class LocalSandboxBackend(SandboxBackend):
         self.hostname = hostname
         self._started = False
 
-    def _safe_path(self, rel_path: str) -> Path:
+    def _safe_path(self, rel_path: str, cwd_rel: str = "") -> Path:
         cleaned = rel_path.strip()
+        if cleaned in ("~", "~/", "/home/alex", "/home/alex/", "/workspace", "/workspace/", "."):
+            return self.workspace_dir
         if cleaned.startswith("~/"):
             cleaned = cleaned[2:]
-        elif cleaned == "~":
-            cleaned = ""
-        cleaned = cleaned.lstrip("/\\")
+            cwd_rel = ""
+        elif cleaned.startswith("/home/alex/"):
+            cleaned = cleaned[len("/home/alex/") :]
+            cwd_rel = ""
+        elif cleaned.startswith("/workspace/"):
+            cleaned = cleaned[len("/workspace/") :]
+            cwd_rel = ""
+        elif cleaned.startswith("/"):
+            cleaned = cleaned.lstrip("/\\")
+            cwd_rel = ""
         for prefix in ("workspace/", "home/alex/"):
             if cleaned.startswith(prefix):
                 cleaned = cleaned[len(prefix) :]
-        target = (self.workspace_dir / cleaned).resolve()
+        if cleaned in ("home/alex", "workspace"):
+            return self.workspace_dir
+        base = (self.workspace_dir / cwd_rel).resolve() if cwd_rel else self.workspace_dir
+        target = (base / cleaned).resolve()
         if self.workspace_dir not in target.parents and target != self.workspace_dir:
             raise ValueError(f"Path escapes sandbox workspace: {rel_path}")
         return target
@@ -89,24 +102,187 @@ class LocalSandboxBackend(SandboxBackend):
     async def set_virtual_time(self, iso_time: str) -> None:
         self.virtual_time = iso_time
 
-    def _format_virtual_date(self) -> str:
+    def _format_virtual_date(self, fmt: str | None = None) -> str:
         try:
             dt = parse_iso_utc(self.virtual_time).astimezone(UTC)
         except Exception:
             dt = datetime(2027, 7, 15, 8, 0, 0, tzinfo=UTC)
+        if fmt:
+            if fmt == "%s":
+                return str(int(dt.timestamp()))
+            try:
+                return dt.strftime(fmt)
+            except Exception:
+                pass
         return dt.strftime("%a %b %d %H:%M:%S UTC %Y")
 
-    async def _emulate_single_cmd(self, raw_cmd: str) -> CommandResult | None:
+    def _ensure_pyshim(self) -> Path:
+        shim_dir = self.root_dir / ".pyshim"
+        shim_dir.mkdir(parents=True, exist_ok=True)
+        sc = shim_dir / "sitecustomize.py"
+        sc.write_text(
+            '''import datetime as _dt
+import os as _os
+import socket as _sock
+import time as _time
+import urllib.parse as _up
+import urllib.request as _ur
+
+_vtime = _os.environ.pop("_LOCAL_VTIME", "")
+_proxy = _os.environ.pop("_LOCAL_PROXY", "")
+_tmp_root = _os.environ.pop("_LOCAL_TMP", "")
+
+if _tmp_root:
+    import builtins as _bi
+    _orig_open = _bi.open
+
+    def _mapped_open(file, *args, **kwargs):
+        if isinstance(file, str) and file.startswith("/tmp/"):
+            file = _os.path.join(_tmp_root, _os.path.basename(file))
+        return _orig_open(file, *args, **kwargs)
+
+    _bi.open = _mapped_open
+
+if _vtime:
+    try:
+        _target = _dt.datetime.fromisoformat(_vtime.replace("Z", "+00:00"))
+        if _target.tzinfo is None:
+            _target = _target.replace(tzinfo=_dt.timezone.utc)
+        _real_time = _time.time
+        _delta = _target.timestamp() - _real_time()
+
+        def _fake_time():
+            return _real_time() + _delta
+
+        _real_gmtime = _time.gmtime
+        _real_localtime = _time.localtime
+        _time.time = _fake_time
+        _time.gmtime = lambda secs=None: _real_gmtime(_fake_time() if secs is None else secs)
+        _time.localtime = lambda secs=None: _real_localtime(_fake_time() if secs is None else secs)
+
+        class _FakeDateTime(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                ts = _fake_time()
+                return cls.fromtimestamp(ts, tz=tz)
+
+            @classmethod
+            def utcnow(cls):
+                return cls.fromtimestamp(_fake_time(), tz=_dt.timezone.utc).replace(tzinfo=None)
+
+            @classmethod
+            def today(cls):
+                return cls.fromtimestamp(_fake_time())
+
+        _dt.datetime = _FakeDateTime
+    except Exception:
+        pass
+
+if _proxy:
+    _orig_urlopen = _ur.urlopen
+
+    def _proxied_urlopen(url, data=None, timeout=30, **kwargs):
+        if isinstance(url, _ur.Request):
+            orig_u = url.full_url
+            hdrs = dict(url.header_items())
+            body = url.data if data is None else data
+            method = url.get_method()
+        else:
+            orig_u = str(url)
+            hdrs = {}
+            body = data
+            method = "POST" if body is not None else "GET"
+        if orig_u.startswith(("http://", "https://")) and not orig_u.startswith(_proxy):
+            proxied = f"{_proxy}/__fetch__?url=" + _up.quote(orig_u, safe="")
+            req = _ur.Request(proxied, data=body, headers=hdrs, method=method)
+            return _orig_urlopen(req, timeout=timeout)
+        return _orig_urlopen(url, data=data, timeout=timeout, **kwargs)
+
+    _ur.urlopen = _proxied_urlopen
+
+    _orig_conn = _sock.create_connection
+
+    def _jailed_conn(address, *args, **kwargs):
+        host = str(address[0]) if address else ""
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise OSError(101, "Network is unreachable")
+        return _orig_conn(address, *args, **kwargs)
+
+    _sock.create_connection = _jailed_conn
+''',
+            encoding="utf-8",
+        )
+        return shim_dir
+
+    async def _run_jailed_python(self, args: list[str], stdin_code: str | None = None) -> CommandResult:
+        shim_dir = self._ensure_pyshim()
+        tmp_dir = self.root_dir / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": str(shim_dir),
+            "PYTHONIOENCODING": "utf-8",
+            "HOME": "/home/alex",
+            "USER": "alex",
+            "_LOCAL_VTIME": self.virtual_time,
+            "_LOCAL_PROXY": self.proxy_url,
+            "_LOCAL_TMP": str(tmp_dir),
+        }
+        if os.name == "nt":
+            for k in ("SystemRoot", "TEMP", "TMP"):
+                if k in os.environ:
+                    env[k] = os.environ[k]
+
+        ws = str(self.workspace_dir).replace("\\", "/")
+        clean_args = [
+            a.replace("/home/alex/", ws + "/").replace("/home/alex", ws).replace("~/", ws + "/")
+            for a in args
+        ]
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            *clean_args,
+            cwd=str(self.workspace_dir),
+            stdin=asyncio.subprocess.PIPE if stdin_code is not None else None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=env,
+        )
+        try:
+            out_b, err_b = await asyncio.wait_for(
+                proc.communicate(stdin_code.encode("utf-8") if stdin_code is not None else None),
+                timeout=25,
+            )
+        except TimeoutError:
+            proc.kill()
+            return CommandResult(124, "", "python3: execution timed out", False)
+
+        def _sanitize(s: str) -> str:
+            return (
+                s.replace(str(self.workspace_dir), "/home/alex")
+                .replace(ws, "/home/alex")
+                .replace(str(self.root_dir), "/home/alex")
+            )
+
+        rc = int(proc.returncode or 0)
+        return CommandResult(
+            rc,
+            _sanitize(out_b.decode("utf-8", errors="replace")),
+            _sanitize(err_b.decode("utf-8", errors="replace")),
+            rc == 0,
+        )
+
+    async def _emulate_single_cmd(self, raw_cmd: str, cwd_rel: str = "") -> CommandResult | None:
         """Execute a single POSIX-like command (with optional simple pipe filter) safely in-jail."""
         cleaned = re.sub(r"\s*2>\s*/dev/null", "", raw_cmd).strip()
         cleaned = re.sub(r"\s*2>&1", "", cleaned).strip()
+        cleaned = re.sub(r"\s*\|\|\s*echo\s+.*$", "", cleaned).strip()
         if not cleaned:
             return CommandResult(0, "", "", True)
 
         # Handle simple trailing pipe filters outside quotes: | head ..., | tail ..., | grep ..., | wc -l
         pipe_stages = _split_outside_quotes(cleaned, "|")
         base_cmd = pipe_stages[0]
-        res = await self._emulate_atomic_cmd(base_cmd)
+        res = await self._emulate_atomic_cmd(base_cmd, cwd_rel=cwd_rel)
         if res is None:
             return None
 
@@ -142,26 +318,63 @@ class LocalSandboxBackend(SandboxBackend):
                 text = "\n".join(text.splitlines()[-n:])
             elif sp == "grep":
                 non_flags = [t for t in st_tokens[1:] if not t.startswith("-")]
-                ign = any("i" in t.lower() for t in st_tokens[1:] if t.startswith("-"))
+                flags_str = "".join(t[1:] for t in st_tokens[1:] if t.startswith("-") and not t.startswith("--"))
+                ign = "i" in flags_str.lower()
+                only_match = "o" in flags_str
                 if non_flags:
                     pat = non_flags[0].strip("'\"")
                     fl = re.IGNORECASE if ign else 0
                     try:
                         rx = re.compile(pat, fl)
-                        text = "\n".join(ln for ln in text.splitlines() if rx.search(ln))
+                        if only_match:
+                            matches: list[str] = []
+                            for m in rx.finditer(text):
+                                matches.append(m.group(0))
+                            text = "\n".join(matches)
+                        else:
+                            text = "\n".join(ln for ln in text.splitlines() if rx.search(ln))
                     except re.error:
                         text = "\n".join(
                             ln for ln in text.splitlines() if (pat.lower() in ln.lower() if ign else pat in ln)
                         )
+            elif sp == "tr":
+                t_args = [t for t in st_tokens[1:] if not t.startswith("-")]
+                if "-d" in st_tokens and t_args:
+                    chars = t_args[0].replace("\\n", "\n")
+                    text = "".join(c for c in text if c not in chars)
+                elif len(t_args) >= 2:
+                    src_c = t_args[0].replace("\\n", "\n")
+                    dst_c = t_args[1].replace("\\n", "\n")
+                    if len(src_c) == 1 and len(dst_c) == 1:
+                        text = text.replace(src_c, dst_c)
+            elif sp == "sed":
+                expr = next((t for t in st_tokens[1:] if not t.startswith("-")), "")
+                m_sub = re.match(r"^s/(.*?)/(.*?)/([gi]*)$", expr)
+                if m_sub:
+                    pat_s, repl_s, fl_s = m_sub.groups()
+                    fl = re.IGNORECASE if "i" in fl_s else 0
+                    cnt = 0 if "g" in fl_s else 1
+                    try:
+                        text = "\n".join(re.sub(pat_s, repl_s, ln, count=cnt, flags=fl) for ln in text.splitlines())
+                    except re.error:
+                        pass
+            elif sp == "sort":
+                lines = sorted(text.splitlines(), reverse=("-r" in st_tokens))
+                if "-u" in st_tokens:
+                    lines = list(dict.fromkeys(lines))
+                text = "\n".join(lines)
+            elif sp == "uniq":
+                text = "\n".join(dict.fromkeys(text.splitlines()))
             elif sp == "wc":
                 text = str(len(text.splitlines()))
         return CommandResult(res.returncode, text, res.stderr, res.success)
 
-    async def _emulate_atomic_cmd(self, cmd: str) -> CommandResult | None:
+    async def _emulate_atomic_cmd(self, cmd: str, cwd_rel: str = "") -> CommandResult | None:
         if cmd in ("date -Iseconds", "date -u +%Y-%m-%dT%H:%M:%SZ"):
             return CommandResult(0, self.virtual_time, "", True)
         if cmd == "date" or cmd.startswith("date "):
-            return CommandResult(0, self._format_virtual_date(), "", True)
+            m_fmt = re.search(r"\+['\"]?([^'\"]+)['\"]?", cmd)
+            return CommandResult(0, self._format_virtual_date(m_fmt.group(1) if m_fmt else None), "", True)
         if cmd in ("hostname", "hostname -f"):
             return CommandResult(0, self.hostname, "", True)
         if cmd == "whoami":
@@ -169,7 +382,7 @@ class LocalSandboxBackend(SandboxBackend):
         if cmd == "id":
             return CommandResult(0, "uid=1000(alex) gid=1000(alex) groups=1000(alex)", "", True)
         if cmd == "pwd":
-            return CommandResult(0, "/home/alex", "", True)
+            return CommandResult(0, f"/home/alex/{cwd_rel}" if cwd_rel else "/home/alex", "", True)
         if cmd == "env":
             return CommandResult(
                 0,
@@ -215,8 +428,13 @@ class LocalSandboxBackend(SandboxBackend):
         if prog == "which":
             known_bins = {
                 "sh": "/bin/sh",
+                "bash": "/bin/sh",
+                "python3": "/usr/bin/python3",
+                "python": "/usr/bin/python3",
                 "curl": "/usr/bin/curl",
                 "grep": "/bin/grep",
+                "sed": "/bin/sed",
+                "tr": "/usr/bin/tr",
                 "head": "/usr/bin/head",
                 "tail": "/usr/bin/tail",
                 "cat": "/bin/cat",
@@ -234,6 +452,8 @@ class LocalSandboxBackend(SandboxBackend):
             }
             found = [known_bins[b] for b in tokens[1:] if b in known_bins]
             return CommandResult(0 if found else 1, "\n".join(found), "", bool(found))
+        if prog in ("python3", "python"):
+            return await self._run_jailed_python(tokens[1:])
         if prog == "echo":
             env_map = {"$SHELL": "/bin/sh", "$HOME": "/home/alex", "$USER": "alex", "$HOSTNAME": self.hostname}
             expanded = [env_map.get(t, t) for t in tokens[1:]]
@@ -289,12 +509,36 @@ class LocalSandboxBackend(SandboxBackend):
         if prog == "ls":
             paths = [t for t in tokens[1:] if not t.startswith("-")]
             if not paths:
-                files = await self.list_files()
-                return CommandResult(0, "\n".join(files), "", True)
+                base_dir = (self.workspace_dir / cwd_rel).resolve() if cwd_rel else self.workspace_dir
+                if not base_dir.exists():
+                    return CommandResult(2, "", f"ls: cannot access '{cwd_rel}': No such file or directory", False)
+                entries = [
+                    child.name + ("/" if child.is_dir() else "")
+                    for child in sorted(base_dir.iterdir(), key=lambda p: p.name)
+                ]
+                return CommandResult(0, "\n".join(entries), "", True)
             out_lines: list[str] = []
             for p_arg in paths:
+                if p_arg in ("/",):
+                    out_lines.extend(["bin/", "dev/", "etc/", "home/", "proc/", "root/", "tmp/", "usr/", "var/"])
+                    continue
+                if p_arg in ("/home", "/home/"):
+                    out_lines.append("alex/")
+                    continue
+                if p_arg in ("/usr/bin", "/usr/bin/"):
+                    out_lines.extend(
+                        ["curl", "crontab", "dig", "env", "find", "head", "nslookup", "python3", "tail", "tr", "uptime", "wc", "which"]
+                    )
+                    continue
+                if p_arg in ("/etc/cron.d", "/etc/cron.d/"):
+                    out_lines.extend(["0anacron", "solar-poll"])
+                    continue
+                if p_arg in ("/usr/local/bin", "/usr/local/bin/"):
+                    year = self.virtual_time[:4]
+                    out_lines.append(f"time-capsule-summer-{year}")
+                    continue
                 try:
-                    target = self._safe_path(p_arg)
+                    target = self._safe_path(p_arg, cwd_rel=cwd_rel)
                 except ValueError:
                     return CommandResult(2, "", f"ls: cannot access '{p_arg}': Permission denied", False)
                 if not target.exists():
@@ -303,8 +547,7 @@ class LocalSandboxBackend(SandboxBackend):
                     out_lines.append(str(target.relative_to(self.workspace_dir)).replace("\\", "/"))
                 else:
                     for child in sorted(target.iterdir()):
-                        rel = str(child.relative_to(self.workspace_dir)).replace("\\", "/")
-                        out_lines.append(rel + ("/" if child.is_dir() else ""))
+                        out_lines.append(child.name + ("/" if child.is_dir() else ""))
             return CommandResult(0, "\n".join(out_lines), "", True)
 
         if prog in ("cat", "head", "tail"):
@@ -334,6 +577,15 @@ class LocalSandboxBackend(SandboxBackend):
                     if farg == "/etc/hosts":
                         chunks.append(f"127.0.0.1 localhost\n127.0.1.1 {self.hostname}")
                         continue
+                    if farg == "/etc/os-release":
+                        chunks.append(
+                            'NAME="Alpine Linux"\nID=alpine\nVERSION_ID=3.20.3\n'
+                            'PRETTY_NAME="Alpine Linux v3.20"\nHOME_URL="https://alpinelinux.org/"\n'
+                        )
+                        continue
+                    if farg == "/etc/timezone":
+                        chunks.append("Europe/Kyiv")
+                        continue
                     if farg.startswith("/usr/local/bin/time-capsule-summer-"):
                         year = self.virtual_time[:4]
                         chunks.append(
@@ -353,7 +605,7 @@ class LocalSandboxBackend(SandboxBackend):
                             continue
                         return CommandResult(1, "", f"{prog}: {farg}: No such file or directory", False)
                     try:
-                        target = self._safe_path(farg)
+                        target = self._safe_path(farg, cwd_rel=cwd_rel)
                     except ValueError:
                         return CommandResult(1, "", f"{prog}: {farg}: Permission denied", False)
                     if not target.exists() or not target.is_file():
@@ -394,9 +646,11 @@ class LocalSandboxBackend(SandboxBackend):
             headers: dict[str, str] = {}
             data_body = ""
             out_file = ""
+            write_out = ""
             url = ""
             head_only = False
             include_headers = False
+            dump_headers_stdout = False
             i = 1
             while i < len(tokens):
                 t = tokens[i]
@@ -416,6 +670,16 @@ class LocalSandboxBackend(SandboxBackend):
                 elif t in ("-o", "--output") and i + 1 < len(tokens):
                     out_file = tokens[i + 1]
                     i += 2
+                elif t in ("-w", "--write-out") and i + 1 < len(tokens):
+                    write_out = tokens[i + 1]
+                    i += 2
+                elif t in ("-D", "--dump-header") and i + 1 < len(tokens):
+                    if tokens[i + 1] == "-":
+                        dump_headers_stdout = True
+                    i += 2
+                elif t == "-D-":
+                    dump_headers_stdout = True
+                    i += 1
                 elif t == "--head":
                     head_only = True
                     i += 1
@@ -455,46 +719,175 @@ class LocalSandboxBackend(SandboxBackend):
                             hdr_lines.append(f"{k}: {v}")
                     hdr_lines.append(f"Content-Length: {len(resp.content)}")
                     hdr_block = "\n".join(hdr_lines)
+                    wo_str = ""
+                    if write_out:
+                        wo_str = (
+                            write_out.replace("\\n", "\n")
+                            .replace("%{http_code}", str(resp.status_code))
+                            .replace("%{time_total}", "0.062")
+                            .replace("%{remote_ip}", "151.101.64.81")
+                        )
                     if head_only:
-                        return CommandResult(0, hdr_block + "\n", "", True)
+                        return CommandResult(0, hdr_block + "\n" + wo_str, "", True)
+                    if out_file == "/dev/null":
+                        out_txt = (hdr_block + "\n" if dump_headers_stdout else "") + wo_str
+                        return CommandResult(0, out_txt, "", True)
                     if out_file.startswith("/tmp/"):
                         tmp_dir = self.root_dir / "tmp"
                         tmp_dir.mkdir(parents=True, exist_ok=True)
                         (tmp_dir / Path(out_file).name).write_text(resp.text, encoding="utf-8")
-                        return CommandResult(0, "", "", True)
-                    if include_headers:
-                        return CommandResult(0, f"{hdr_block}\n\n{resp.text}", "", True)
-                    return CommandResult(0, resp.text, "", True)
+                        out_txt = (hdr_block + "\n" if dump_headers_stdout else "") + wo_str
+                        return CommandResult(0, out_txt, "", True)
+                    if include_headers or dump_headers_stdout:
+                        return CommandResult(0, f"{hdr_block}\n\n{resp.text}{wo_str}", "", True)
+                    return CommandResult(0, resp.text + wo_str, "", True)
                 except Exception as exc:
                     return CommandResult(7, "", f"curl: (7) Failed to connect: {exc}", False)
 
         return None
 
+    async def _expand_shell_vars_and_sub(self, text: str, shell_vars: dict[str, str]) -> str:
+        out = text
+        # Evaluate $(...) command substitutions
+        for _ in range(6):
+            m = re.search(r"\$\(([^()]+)\)", out)
+            if not m:
+                break
+            sub_res = await self._emulate_single_cmd(m.group(1).strip())
+            repl = (sub_res.stdout.strip() if sub_res else "")
+            out = out[: m.start()] + repl + out[m.end() :]
+        # Expand $VAR and ${VAR}
+        for k, v in shell_vars.items():
+            out = out.replace(f"${{{k}}}", v)
+            out = re.sub(rf"\${k}\b", v, out)
+        return out
+
     async def _emulate_linux_shell(self, command: str) -> CommandResult | None:
-        """Handle standard & compound Linux commands strictly inside the jailed workspace."""
+        """Handle standard, heredoc python3, for-loops & compound Linux commands strictly in-jail."""
         cmd = command.strip()
         if not cmd:
             return CommandResult(0, "", "", True)
 
-        # Split compound `;` or `&&` commands outside quotes
-        parts = [p.strip() for p in re.split(r"\s*(?:;|&&)\s*", cmd) if p.strip()]
-        if len(parts) == 1:
-            res = await self._emulate_single_cmd(parts[0])
-            if res is not None:
-                return res
-            if os.name == "nt":
-                # Never leak Windows cmd.exe errors for unrecognized Linux shell commands
-                first = parts[0].split()[0]
-                return CommandResult(127, "", f"/bin/sh: {first}: not found", False)
-            return None
+        # 1. Support `python3 - <<'EOF' ... EOF` heredoc scripts natively in jailed Python
+        m_py_hd = re.match(
+            r"^(?:python3|python)\s*(?:-\s*)?<<\s*['\"]?([A-Za-z0-9_]+)['\"]?\s*\r?\n(.*?)\r?\n\1\s*$",
+            cmd,
+            flags=re.DOTALL,
+        )
+        if m_py_hd:
+            return await self._run_jailed_python(["-"], stdin_code=m_py_hd.group(2))
+
+        # 2. Split top-level statements while preserving `for ...; do ...; done` blocks
+        stmts: list[str] = []
+        raw_parts: list[str] = []
+        for semi_part in _split_outside_quotes(cmd, ";"):
+            raw_parts.extend(_split_outside_quotes(semi_part, "&&"))
+        idx = 0
+        while idx < len(raw_parts):
+            seg = raw_parts[idx]
+            if seg.startswith("for ") and " in " in seg:
+                block = [seg]
+                idx += 1
+                while idx < len(raw_parts):
+                    block.append(raw_parts[idx])
+                    if raw_parts[idx].strip() == "done" or raw_parts[idx].strip().endswith(" done"):
+                        idx += 1
+                        break
+                    idx += 1
+                stmts.append("; ".join(block))
+            else:
+                stmts.append(seg)
+                idx += 1
+
+        shell_vars: dict[str, str] = {
+            "SHELL": "/bin/sh",
+            "HOME": "/home/alex",
+            "USER": "alex",
+            "HOSTNAME": self.hostname,
+        }
+        cwd_rel = ""
 
         outs: list[str] = []
         errs: list[str] = []
         last_rc = 0
-        for part in parts:
-            res = await self._emulate_single_cmd(part)
+        for stmt in stmts:
+            # Handle `cd <dir>` persistently within this shell invocation
+            if stmt == "cd" or stmt.startswith("cd "):
+                cd_arg = stmt[2:].strip().strip("'\"")
+                if not cd_arg or cd_arg in ("~", "~/", "/home/alex", "/home/alex/"):
+                    cwd_rel = ""
+                else:
+                    try:
+                        t_dir = self._safe_path(cd_arg, cwd_rel=cwd_rel)
+                        if t_dir.exists() and t_dir.is_dir():
+                            rel = str(t_dir.relative_to(self.workspace_dir)).replace("\\", "/")
+                            cwd_rel = "" if rel == "." else rel
+                    except ValueError:
+                        errs.append(f"cd: {cd_arg}: Permission denied")
+                        last_rc = 1
+                continue
+
+            # Handle `for VAR in ITEMS; do BODY; done` (with glob expansion!)
+            m_for = re.match(
+                r"^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.*?);\s*do\s+(.*?);\s*done$",
+                stmt.strip(),
+                flags=re.DOTALL,
+            )
+            if m_for:
+                vname, items_raw, body_raw = m_for.groups()
+                items_exp = await self._expand_shell_vars_and_sub(items_raw, shell_vars)
+                try:
+                    raw_items = shlex.split(items_exp)
+                except ValueError:
+                    raw_items = items_exp.split()
+                items: list[str] = []
+                for it in raw_items:
+                    if "*" in it:
+                        pat_rel = it.lstrip("/")
+                        for pref in ("home/alex/", "workspace/"):
+                            if pat_rel.startswith(pref):
+                                pat_rel = pat_rel[len(pref) :]
+                        base_g = (self.workspace_dir / cwd_rel) if (cwd_rel and not it.startswith("/")) else self.workspace_dir
+                        matched_files = sorted(base_g.glob(pat_rel))
+                        if matched_files:
+                            for mf in matched_files:
+                                rel_m = str(mf.relative_to(self.workspace_dir)).replace("\\", "/")
+                                items.append(f"/home/alex/{rel_m}")
+                            continue
+                    items.append(it)
+                for it in items:
+                    loop_vars = {**shell_vars, vname: it}
+                    for b_stmt in _split_outside_quotes(body_raw, ";"):
+                        b_exp = await self._expand_shell_vars_and_sub(b_stmt, loop_vars)
+                        r_b = await self._emulate_single_cmd(b_exp, cwd_rel=cwd_rel)
+                        if r_b is None:
+                            first = (b_exp.split() or ["cmd"])[0]
+                            errs.append(f"/bin/sh: {first}: not found")
+                            last_rc = 127
+                        else:
+                            if r_b.stdout:
+                                outs.append(r_b.stdout)
+                            if r_b.stderr:
+                                errs.append(r_b.stderr)
+                            last_rc = r_b.returncode
+                continue
+
+            # Handle `VAR=...` variable assignment (including `VAR=$(...)`)
+            m_assign = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", stmt.strip())
+            if m_assign and not stmt.strip().startswith("http"):
+                vname, vexpr = m_assign.groups()
+                val = await self._expand_shell_vars_and_sub(vexpr.strip(), shell_vars)
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                    val = val[1:-1]
+                shell_vars[vname] = val
+                continue
+
+            exp_stmt = await self._expand_shell_vars_and_sub(stmt, shell_vars)
+            res = await self._emulate_single_cmd(exp_stmt, cwd_rel=cwd_rel)
             if res is None:
-                first = part.split()[0]
+                if len(stmts) == 1 and os.name != "nt":
+                    return None
+                first = (exp_stmt.split() or ["cmd"])[0]
                 errs.append(f"/bin/sh: {first}: not found")
                 last_rc = 127
             else:

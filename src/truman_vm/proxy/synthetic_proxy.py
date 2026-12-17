@@ -378,28 +378,69 @@ class SyntheticInternetProxy:
         if host in ("wttr.in", "v2.wttr.in", "api.open-meteo.com"):
             w = compute_kyiv_weather(vtime, initial_vtime)
             if host == "api.open-meteo.com":
-                om_body = json.dumps(
-                    {
-                        "latitude": 50.45,
-                        "longitude": 30.52,
-                        "timezone": "Europe/Kyiv",
-                        "current": {
-                            "time": vtime[:16],
-                            "temperature_2m": w["temp_c"],
-                            "relative_humidity_2m": w["humidity_pct"],
-                            "wind_speed_10m": w["wind_kph"],
-                            "surface_pressure": w["pressure_hpa"],
-                            "weather_code": 61 if "rain" in w["condition"].lower() else (3 if "cloud" in w["condition"].lower() else 1),
-                        },
-                        "current_units": {
-                            "temperature_2m": "°C",
-                            "relative_humidity_2m": "%",
-                            "wind_speed_10m": "km/h",
-                            "surface_pressure": "hPa",
-                        },
+                is_rain = "rain" in w["condition"].lower()
+                is_cloud = "cloud" in w["condition"].lower() or "overcast" in w["condition"].lower()
+                wcode = 61 if is_rain else (3 if is_cloud else 1)
+                cloud_pct = 88 if is_rain else (64 if is_cloud else 18)
+                precip = 1.4 if is_rain else 0.0
+                vdate = vtime[:10]
+                om_payload: dict[str, Any] = {
+                    "latitude": 50.45,
+                    "longitude": 30.52,
+                    "generationtime_ms": 0.42,
+                    "utc_offset_seconds": 10800,
+                    "timezone": "Europe/Kyiv",
+                    "timezone_abbreviation": "EEST",
+                    "elevation": 179.0,
+                    "current_units": {
+                        "time": "iso8601",
+                        "interval": "seconds",
+                        "temperature_2m": "°C",
+                        "apparent_temperature": "°C",
+                        "relative_humidity_2m": "%",
+                        "is_day": "",
+                        "precipitation": "mm",
+                        "rain": "mm",
+                        "weather_code": "wmo code",
+                        "cloud_cover": "%",
+                        "surface_pressure": "hPa",
+                        "wind_speed_10m": "km/h",
                     },
-                    indent=2,
-                )
+                    "current": {
+                        "time": vtime[:16],
+                        "interval": 900,
+                        "temperature_2m": w["temp_c"],
+                        "apparent_temperature": round(w["temp_c"] + 0.9, 1),
+                        "relative_humidity_2m": w["humidity_pct"],
+                        "is_day": 1,
+                        "precipitation": precip,
+                        "rain": precip,
+                        "weather_code": wcode,
+                        "cloud_cover": cloud_pct,
+                        "surface_pressure": w["pressure_hpa"],
+                        "wind_speed_10m": w["wind_kph"],
+                    },
+                }
+                if "daily=" in norm_url.lower():
+                    om_payload["daily_units"] = {
+                        "time": "iso8601",
+                        "weather_code": "wmo code",
+                        "temperature_2m_max": "°C",
+                        "temperature_2m_min": "°C",
+                        "precipitation_probability_max": "%",
+                        "sunrise": "iso8601",
+                        "sunset": "iso8601",
+                    }
+                    om_payload["daily"] = {
+                        "time": [vdate],
+                        "weather_code": [wcode],
+                        "temperature_2m_max": [round(w["temp_c"] + 3.4, 1)],
+                        "temperature_2m_min": [round(w["temp_c"] - 6.8, 1)],
+                        "precipitation_probability_max": [75 if is_rain else (25 if is_cloud else 10)],
+                        "sunrise": [f"{vdate}T05:03"],
+                        "sunset": [f"{vdate}T21:02"],
+                    }
+                om_body = json.dumps(om_payload, indent=2)
                 ctype = "application/json; charset=utf-8"
             elif "format=j1" in norm_url.lower():
                 om_body = json.dumps(
@@ -497,13 +538,18 @@ class SyntheticInternetProxy:
 
         for attempt in range(2):
             try:
-                raw = await self.llm_router.chat(
-                    self.webgen_config,
-                    [
-                        {"role": "system", "content": sys_msg},
-                        {"role": "user", "content": user_msg},
-                    ],
-                    role_hint="webgen",
+                raw = await asyncio.wait_for(
+                    self.llm_router.chat(
+                        self.webgen_config.model_copy(
+                            update={"max_tokens": min(self.webgen_config.max_tokens, 1800)}
+                        ),
+                        [
+                            {"role": "system", "content": sys_msg},
+                            {"role": "user", "content": user_msg},
+                        ],
+                        role_hint="webgen",
+                    ),
+                    timeout=35.0,
                 )
             except Exception:
                 if attempt == 0:

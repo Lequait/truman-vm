@@ -312,9 +312,20 @@ def generate_lived_in_workstation(profile: dict[str, Any] | None = None) -> list
                 "2027-07-14,91.0,468,NO_AC_INPUT,stable\n"
             ),
         ),
-        # --- Realistic Maildir Archive (Mundane -> Escalating June 2027 -> Silence) ---
+        # --- Realistic Maildir Archive (Mundane Everyday Mail + Escalating June -> Silence) ---
         SeedFileSpec(
-            path="Mail/INBOX/2027-03-14_starlink_invoice.eml",
+            path="Mail/INBOX/2027-02-09_hetzner_invoice.eml",
+            mtime="2027-02-09T05:18:00Z",
+            content=(
+                "From: billing@hetzner.com\n"
+                "To: alex.kovalenko@kyiv-net.org\n"
+                "Date: Tue, 09 Feb 2027 05:18:00 +0000\n"
+                "Subject: Invoice R00481920 — Storage Box BX11\n\n"
+                "EUR 3.81 debited automatically via SEPA/card. Thank you for using Hetzner Online.\n"
+            ),
+        ),
+        SeedFileSpec(
+            path="Mail/INBOX/2027-03-14_starlink_statement.eml",
             mtime="2027-03-14T07:02:00Z",
             content=(
                 "From: billing@starlink.com\n"
@@ -325,7 +336,18 @@ def generate_lived_in_workstation(profile: dict[str, Any] | None = None) -> list
             ),
         ),
         SeedFileSpec(
-            path="Mail/INBOX/2027-05-12_olena_weekend.eml",
+            path="Mail/INBOX/2027-04-02_nova_poshta_parcel.eml",
+            mtime="2027-04-02T11:24:00Z",
+            content=(
+                "From: info@novaposhta.ua\n"
+                "To: alex.kovalenko@kyiv-net.org\n"
+                "Date: Fri, 02 Apr 2027 11:24:00 +0300\n"
+                "Subject: Parcel #20450918442110 ready at Branch #41 (Podil)\n\n"
+                "Your shipment (Victron VE.Direct cable) has arrived at Kyiv Branch #41.\n"
+            ),
+        ),
+        SeedFileSpec(
+            path="Mail/INBOX/2027-05-12_re_dacha_weekend.eml",
             mtime="2027-05-12T17:44:00Z",
             content=(
                 "From: olena.k@ukr.net\n"
@@ -338,7 +360,29 @@ def generate_lived_in_workstation(profile: dict[str, Any] | None = None) -> list
             ),
         ),
         SeedFileSpec(
-            path="Mail/INBOX/2027-06-14_work_wfh_notice.eml",
+            path="Mail/INBOX/2027-05-28_github_dependabot.eml",
+            mtime="2027-05-28T03:40:00Z",
+            content=(
+                "From: notifications@github.com\n"
+                "To: alex.kovalenko@kyiv-net.org\n"
+                "Date: Fri, 28 May 2027 03:40:00 +0000\n"
+                "Subject: [alexk/solar-monitor] Dependabot alert: bump requests\n\n"
+                "Routine automated dependency check completed on branch main.\n"
+            ),
+        ),
+        SeedFileSpec(
+            path="Mail/INBOX/2027-06-04_monobank_summary.eml",
+            mtime="2027-06-04T09:05:00Z",
+            content=(
+                "From: statement@monobank.ua\n"
+                "To: alex.kovalenko@kyiv-net.org\n"
+                "Date: Fri, 04 Jun 2027 09:05:00 +0300\n"
+                "Subject: Monthly rent transfer executed — June 2027\n\n"
+                "Scheduled transfer to Viktor Petrenko completed.\n"
+            ),
+        ),
+        SeedFileSpec(
+            path="Mail/INBOX/2027-06-14_nordicgrid_offices.eml",
             mtime="2027-06-14T08:15:00Z",
             content=(
                 "From: ops@nordicgrid-soft.eu\n"
@@ -351,7 +395,7 @@ def generate_lived_in_workstation(profile: dict[str, Any] | None = None) -> list
             ),
         ),
         SeedFileSpec(
-            path="Mail/INBOX/2027-06-19_olena_last.eml",
+            path="Mail/INBOX/2027-06-19_re_roads_south.eml",
             mtime="2027-06-19T19:03:00Z",
             content=(
                 "From: olena.k@ukr.net\n"
@@ -364,7 +408,7 @@ def generate_lived_in_workstation(profile: dict[str, Any] | None = None) -> list
             ),
         ),
         SeedFileSpec(
-            path="Mail/INBOX/2027-07-14_starlink_autopay.eml",
+            path="Mail/INBOX/2027-07-14_starlink_statement.eml",
             mtime="2027-07-14T07:01:00Z",
             content=(
                 "From: billing@starlink.com\n"
